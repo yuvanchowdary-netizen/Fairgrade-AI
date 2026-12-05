@@ -1,6 +1,7 @@
-import { ArrowRight, BookOpen, Check, DoorOpen, GraduationCap, LogOut, Scale, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, DoorOpen, LogOut, Scale } from 'lucide-react';
 import type { AccountRole, AuthUser } from '../types';
 import { getInitials } from '../utils/roleStyles';
+import { AccountRoleIcon } from './RoleIcon';
 
 interface RoleSelectionPageProps {
   user: AuthUser;
@@ -82,10 +83,11 @@ export function RoleSelectionPage({
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 transition group-hover:bg-indigo-600 group-hover:text-white">
-                    <GraduationCap className="h-6 w-6" />
+                    <AccountRoleIcon role="teacher" className="h-6 w-6" />
                   </div>
-                  <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
-                    Educator Workspace
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700">
+                    <AccountRoleIcon role="teacher" className="h-3.5 w-3.5" />
+                    Educator Account
                   </span>
                 </div>
 
@@ -129,10 +131,11 @@ export function RoleSelectionPage({
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 transition group-hover:bg-emerald-600 group-hover:text-white">
-                    <Users className="h-6 w-6" />
+                    <AccountRoleIcon role="student" className="h-6 w-6" />
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-                    Team Member Workspace
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+                    <AccountRoleIcon role="student" className="h-3.5 w-3.5" />
+                    Student Account
                   </span>
                 </div>
 
@@ -177,8 +180,7 @@ export function RoleSelectionPage({
         </main>
 
         <footer className="text-center text-xs text-slate-500">
-          Your role choice is saved to your account. You can switch roles from the profile menu
-          during testing.
+          Your role selection is bound to your signed-in account to protect teacher grading data.
         </footer>
       </div>
     </div>

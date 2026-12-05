@@ -31,6 +31,7 @@ import {
 } from '../types';
 import { formatRelativeDay, formatTimestamp } from '../utils/dateFormat';
 import { ROLE_STYLES, countWords, getInitials } from '../utils/roleStyles';
+import { ProjectRoleIcon } from './RoleIcon';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -548,6 +549,11 @@ export function StudentCheckInView({
               </div>
               <p className="mt-1 text-sm font-bold text-slate-900">{activeStudent.name}</p>
               <div className="mt-2 flex items-center gap-2">
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${ROLE_STYLES[activeStudent.role].badgeBg} ${ROLE_STYLES[activeStudent.role].badgeText} ${ROLE_STYLES[activeStudent.role].badgeBorder}`}
+                >
+                  <ProjectRoleIcon role={activeStudent.role} className="h-3.5 w-3.5" />
+                </span>
                 <label
                   htmlFor="locked-student-role-select"
                   className="text-[11px] font-semibold text-slate-600"
@@ -611,7 +617,7 @@ export function StudentCheckInView({
                         <span
                           className={`mt-0.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${style.dotColor}`} />
+                          <ProjectRoleIcon role={student.role} className="h-3 w-3" />
                           {student.role}
                         </span>
                       </div>
@@ -1115,6 +1121,7 @@ export function StudentCheckInView({
                         <span
                           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
                         >
+                          <ProjectRoleIcon role={ci.role} className="h-3 w-3" />
                           {ci.role}
                         </span>
                         {ci.authorVerified && (

@@ -20,6 +20,7 @@ import {
   GoogleClassroomPanel,
   type ClassroomRoomImportPayload,
 } from './GoogleClassroomPanel';
+import { AccountRoleIcon } from './RoleIcon';
 
 interface TeacherDashboardProps {
   teacher: AuthUser;
@@ -91,17 +92,22 @@ export function TeacherDashboard({
       {/* Welcome & Stats Strip */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold tracking-wider text-indigo-700 uppercase">
-              Teacher Control Center
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-              Welcome back, {teacher.displayName}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Launch project rooms, share invite codes with students, or import group assignments
-              directly from Google Classroom.
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+              <AccountRoleIcon role="teacher" className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-xs font-bold tracking-wider text-indigo-700 uppercase">
+                Teacher Control Center
+              </p>
+              <h2 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+                Welcome back, {teacher.displayName}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Launch project rooms, share invite codes with students, or import group assignments
+                directly from Google Classroom.
+              </p>
+            </div>
           </div>
 
           <button

@@ -18,6 +18,12 @@ import {
 } from './services/driveTrackerService';
 import { generateGradingReport, getEffectiveApiKey } from './services/geminiService';
 import {
+  hydratePresenterModeFromUrl,
+  isLocalhostDevice,
+  lockPresenterDevice,
+  unlockPresenterDevice,
+} from './services/presenterModeService';
+import {
   DEMO_GOOGLE_PROFILES,
   addManualStudentToRoom,
   appendCheckInToRoom,
@@ -92,6 +98,9 @@ const DEMO_TEACHER_PROFILE = DEMO_GOOGLE_PROFILES[0];
 const DEMO_STUDENT_PROFILE = DEMO_GOOGLE_PROFILES[1];
 
 export function App() {
+  const [isPresenterDevice, setIsPresenterDevice] = useState<boolean>(
+    () => hydratePresenterModeFromUrl().unlocked,
+  );
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getStoredAuthSession());
   const [accountRole, setAccountRole] = useState<AccountRole | null>(
     () => getStoredAuthSession()?.accountRole ?? null,
@@ -129,6 +138,9 @@ export function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const verifyingAuthRef = useRef(false);
+  const roleMutationSeqRef = useRef(0);
+  const brandTapCountRef = useRef(0);
+  const brandTapTimerRef = useRef<number | null>(null);
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -136,6 +148,57 @@ export function App() {
       setToastMessage((prev) => (prev === message ? null : prev));
     }, 3400);
   };
+
+  const promptUnlockPresenterDevice = () => {
+    if (isPresenterDevice) {
+      showToast('Presenter Mode is already unlocked on this computer.');
+      return;
+    }
+    const input = window.prompt('Enter Presenter Passcode to unlock Teacher/Student switching on this computer:');
+    if (!input) return;
+    if (unlockPresenterDevice(input)) {
+      setIsPresenterDevice(true);
+      showToast('Presenter Mode unlocked on this computer.');
+    } else {
+      showToast('Invalid presenter passcode.');
+    }
+  };
+
+  const handleBrandSecretTap = () => {
+    brandTapCountRef.current += 1;
+    if (brandTapTimerRef.current) {
+      window.clearTimeout(brandTapTimerRef.current);
+    }
+    if (brandTapCountRef.current >= 5) {
+      brandTapCountRef.current = 0;
+      promptUnlockPresenterDevice();
+      return;
+    }
+    brandTapTimerRef.current = window.setTimeout(() => {
+      brandTapCountRef.current = 0;
+    }, 1800);
+  };
+
+  const handleLockPresenterMode = () => {
+    if (isLocalhostDevice()) {
+      showToast('Presenter Mode stays active automatically on localhost.');
+      return;
+    }
+    lockPresenterDevice();
+    setIsPresenterDevice(false);
+    showToast('Presenter Mode locked on this browser.');
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault();
+        promptUnlockPresenterDevice();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPresenterDevice]);
 
   useEffect(() => {
     setHasApiKey(Boolean(getEffectiveApiKey()));
@@ -406,8 +469,9 @@ export function App() {
    * demonstrated live and immediately inspected in the Teacher Grading Report.
    */
   const handleInstantSwitchRole = (nextRole: AccountRole) => {
-    if (!currentUser || accountRole === nextRole) return;
+    if (!isPresenterDevice || !currentUser || accountRole === nextRole) return;
 
+    const seq = ++roleMutationSeqRef.current;
     const prevRole = accountRole;
     const prevUser = currentUser;
 
@@ -457,17 +521,20 @@ export function App() {
     setIsSyncingRole(true);
     void saveAccountRole(nextUser, nextRole)
       .catch(() => {
+        if (roleMutationSeqRef.current !== seq) return;
         setCurrentUser(prevUser);
         setAccountRole(prevRole);
         showToast('Could not sync role change; reverted to previous view.');
       })
       .finally(() => {
-        setIsSyncingRole(false);
+        if (roleMutationSeqRef.current === seq) {
+          setIsSyncingRole(false);
+        }
       });
   };
 
   const handleJumpToDemoStep = async (step: DemoTourStep) => {
-    if (!currentUser) return;
+    if (!isPresenterDevice || !currentUser) return;
     const activeOrSample = roomState ?? ensureSampleRoomExists();
 
     if (step === 'classroom') {
@@ -945,6 +1012,7 @@ export function App() {
     return (
       <>
         <LoginPage
+          isPresenterDevice={isPresenterDevice}
           pendingRoomCode={pendingRoomCode}
           authError={authError}
           isSigningIn={isSigningIn}
@@ -953,6 +1021,7 @@ export function App() {
           onDemoSignIn={handleCustomDemoSignIn}
           onOpenCloudSetup={() => setIsCloudModalOpen(true)}
           onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+          onBrandSecretTap={handleBrandSecretTap}
           hasApiKey={hasApiKey}
         />
         {modals}
@@ -981,6 +1050,7 @@ export function App() {
       <Header
         currentUser={currentUser}
         accountRole={accountRole}
+        isPresenterDevice={isPresenterDevice}
         isVerifyingAuth={isVerifyingAuth}
         isSyncingRole={isSyncingRole}
         activeRoomCode={activeRoomCode}
@@ -991,6 +1061,8 @@ export function App() {
         onChangeAgeMode={setAgeMode}
         onInstantSwitchRole={handleInstantSwitchRole}
         onOpenRoleOnboarding={() => setIsSelectingRole(true)}
+        onLockPresenterMode={handleLockPresenterMode}
+        onBrandSecretTap={handleBrandSecretTap}
         onExitRoom={handleExitRoom}
         onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
         onOpenCloudSetupModal={() => setIsCloudModalOpen(true)}
@@ -1000,7 +1072,11 @@ export function App() {
         onSignOut={() => void handleSignOut()}
       />
 
-      <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
+      <main
+        className={`mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8 ${
+          isPresenterDevice ? 'pb-24' : 'pb-10'
+        }`}
+      >
         {toastMessage && (
           <div
             role="status"
@@ -1125,12 +1201,14 @@ export function App() {
         )}
       </main>
 
-      <DemoModeDock
-        accountRole={accountRole}
-        activeRoomCode={activeRoomCode}
-        teacherTab={teacherTab}
-        onJumpToStep={(step) => void handleJumpToDemoStep(step)}
-      />
+      {isPresenterDevice && (
+        <DemoModeDock
+          accountRole={accountRole}
+          activeRoomCode={activeRoomCode}
+          teacherTab={teacherTab}
+          onJumpToStep={(step) => void handleJumpToDemoStep(step)}
+        />
+      )}
 
       {modals}
     </div>

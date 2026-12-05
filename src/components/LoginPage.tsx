@@ -4,7 +4,6 @@ import {
   BookOpen,
   CheckCircle2,
   DoorOpen,
-  GraduationCap,
   KeyRound,
   Loader2,
   Scale,
@@ -19,8 +18,10 @@ import {
   isLiveGoogleAuthAvailable,
 } from '../services/roomSyncService';
 import type { AccountRole } from '../types';
+import { AccountRoleIcon } from './RoleIcon';
 
 interface LoginPageProps {
+  isPresenterDevice: boolean;
   pendingRoomCode: string | null;
   authError: string | null;
   isSigningIn: boolean;
@@ -34,6 +35,7 @@ interface LoginPageProps {
   }) => void;
   onOpenCloudSetup: () => void;
   onOpenApiKeyModal: () => void;
+  onBrandSecretTap: () => void;
   hasApiKey: boolean;
 }
 
@@ -61,6 +63,7 @@ function GoogleLogoMark() {
 }
 
 export function LoginPage({
+  isPresenterDevice,
   pendingRoomCode,
   authError,
   isSigningIn,
@@ -69,11 +72,12 @@ export function LoginPage({
   onDemoSignIn,
   onOpenCloudSetup,
   onOpenApiKeyModal,
+  onBrandSecretTap,
   hasApiKey,
 }: LoginPageProps) {
   const [customName, setCustomName] = useState('');
   const [customEmail, setCustomEmail] = useState('');
-  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [showCustomForm, setShowCustomForm] = useState(!isPresenterDevice);
 
   const liveAuthReady = isLiveGoogleAuthAvailable();
   const firebaseReady = isFirebaseConfigured();
@@ -96,7 +100,11 @@ export function LoginPage({
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col justify-between px-4 py-6 sm:px-6 sm:py-10">
         {/* Top Utility Bar */}
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBrandSecretTap}
+            className="flex items-center gap-3 text-left focus:outline-none"
+          >
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
               <Scale className="h-5 w-5" />
             </div>
@@ -106,7 +114,7 @@ export function LoginPage({
               </span>
               <p className="text-xs text-slate-500">Equitable group project grading</p>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-2">
             <button
@@ -196,9 +204,19 @@ export function LoginPage({
                   Sign in to FairGrade AI
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Use real Google Sign-In or launch the interactive dual-role demo instantly — you
-                  can flip between <strong className="text-slate-800">Teacher</strong> and{' '}
-                  <strong className="text-slate-800">Student</strong> anytime from the header.
+                  {isPresenterDevice ? (
+                    <>
+                      Presenter device unlocked — use live Google Sign-In or launch directly as{' '}
+                      <strong className="text-slate-800">Teacher</strong> or{' '}
+                      <strong className="text-slate-800">Student</strong> and switch anytime.
+                    </>
+                  ) : (
+                    <>
+                      Sign in with your Google or school account, then choose whether you are a{' '}
+                      <strong className="text-slate-800">Teacher</strong> or a{' '}
+                      <strong className="text-slate-800">Student</strong>.
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -258,63 +276,75 @@ export function LoginPage({
                 )}
               </div>
 
-              {/* Instant 1-Click Hackathon Demo Launchers */}
-              <div className="mt-6 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-indigo-800 uppercase">
-                    <Zap className="h-3.5 w-3.5 text-indigo-600" />
-                    Instant Interactive Demo
-                  </span>
-                  <span className="text-[10px] font-semibold text-indigo-600">
-                    0ms optimistic launch
-                  </span>
-                </div>
-
-                <div className="mt-3 grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onInstantDemoLaunch('teacher', true)}
-                    className="group flex flex-col items-start rounded-xl border border-indigo-200 bg-white p-3 text-left shadow-2xs transition hover:border-indigo-500 hover:bg-indigo-600 hover:text-white"
-                  >
-                    <GraduationCap className="h-5 w-5 text-indigo-600 group-hover:text-white" />
-                    <span className="mt-2 text-xs font-bold">Enter as Teacher</span>
-                    <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-indigo-100">
-                      Classroom + AI Grading
+              {/* Instant 1-Click Demo Launchers (Presenter Device Only) */}
+              {isPresenterDevice && (
+                <div className="mt-6 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-indigo-800 uppercase">
+                      <Zap className="h-3.5 w-3.5 text-indigo-600" />
+                      Presenter Quick Launch
                     </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onInstantDemoLaunch('student', Boolean(pendingRoomCode) || true)}
-                    className="group flex flex-col items-start rounded-xl border border-emerald-200 bg-white p-3 text-left shadow-2xs transition hover:border-emerald-500 hover:bg-emerald-600 hover:text-white"
-                  >
-                    <Users className="h-5 w-5 text-emerald-600 group-hover:text-white" />
-                    <span className="mt-2 text-xs font-bold">Enter as Student</span>
-                    <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-emerald-100">
-                      {pendingRoomCode ? `Join ${pendingRoomCode}` : 'Check-Ins & Proof Audit'}
+                    <span className="text-[10px] font-semibold text-indigo-600">
+                      This computer only
                     </span>
-                  </button>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onInstantDemoLaunch('teacher', true)}
+                      className="group flex flex-col items-start rounded-xl border border-indigo-200 bg-white p-3 text-left shadow-2xs transition hover:border-indigo-500 hover:bg-indigo-600 hover:text-white"
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 transition group-hover:bg-white/20 group-hover:text-white">
+                        <AccountRoleIcon role="teacher" className="h-4 w-4" />
+                      </span>
+                      <span className="mt-2 text-xs font-bold">Enter as Teacher</span>
+                      <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-indigo-100">
+                        Classroom + AI Grading
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onInstantDemoLaunch('student', true)}
+                      className="group flex flex-col items-start rounded-xl border border-emerald-200 bg-white p-3 text-left shadow-2xs transition hover:border-emerald-500 hover:bg-emerald-600 hover:text-white"
+                    >
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 transition group-hover:bg-white/20 group-hover:text-white">
+                        <AccountRoleIcon role="student" className="h-4 w-4" />
+                      </span>
+                      <span className="mt-2 text-xs font-bold">Enter as Student</span>
+                      <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-emerald-100">
+                        {pendingRoomCode ? `Join ${pendingRoomCode}` : 'Check-Ins & Proof Audit'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <p className="mt-2.5 text-[11px] leading-snug text-slate-600">
+                    Pre-loads <strong>ROOM-101</strong> so you can toggle between Teacher and
+                    Student live in the top bar without signing out.
+                  </p>
                 </div>
+              )}
 
-                <p className="mt-2.5 text-[11px] leading-snug text-slate-600">
-                  Pre-loads <strong>ROOM-101</strong> (Renewable Energy Model) so you can toggle
-                  between Teacher and Student live in the top bar without signing out.
-                </p>
-              </div>
-
-              {/* Optional Custom Account Entry for Showing Role Onboarding Step */}
+              {/* Custom Account Entry -> leads to Role Selection */}
               <div className="mt-5 border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowCustomForm((prev) => !prev)}
-                  className="w-full text-center text-xs font-semibold text-slate-600 hover:text-indigo-700"
-                >
-                  {showCustomForm
-                    ? 'Hide custom name sign-in'
-                    : 'Or sign in with your own name to demo the Role Selection screen'}
-                </button>
+                {isPresenterDevice ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomForm((prev) => !prev)}
+                    className="w-full text-center text-xs font-semibold text-slate-600 hover:text-indigo-700"
+                  >
+                    {showCustomForm
+                      ? 'Hide custom name sign-in'
+                      : 'Or sign in with your own name to demo the Role Selection screen'}
+                  </button>
+                ) : (
+                  <p className="text-center text-xs font-semibold text-slate-700">
+                    Or continue with your school name &amp; email
+                  </p>
+                )}
 
-                {showCustomForm && (
+                {(showCustomForm || !isPresenterDevice) && (
                   <form onSubmit={handleCustomSubmit} className="mt-3 space-y-2.5">
                     <div className="grid gap-2.5 sm:grid-cols-2">
                       <div>

@@ -10,6 +10,7 @@ import {
   GraduationCap,
   KeyRound,
   Loader2,
+  Lock,
   LogOut,
   MessageSquareText,
   RefreshCw,
@@ -19,10 +20,12 @@ import {
 } from 'lucide-react';
 import type { AccountRole, AgeMode, AuthUser, TeacherRoomTab } from '../types';
 import { getInitials } from '../utils/roleStyles';
+import { AccountRoleIcon } from './RoleIcon';
 
 interface HeaderProps {
   currentUser: AuthUser;
   accountRole: AccountRole;
+  isPresenterDevice: boolean;
   isVerifyingAuth: boolean;
   isSyncingRole: boolean;
   activeRoomCode: string | null;
@@ -33,6 +36,8 @@ interface HeaderProps {
   onChangeAgeMode: (mode: AgeMode) => void;
   onInstantSwitchRole: (role: AccountRole) => void;
   onOpenRoleOnboarding: () => void;
+  onLockPresenterMode: () => void;
+  onBrandSecretTap: () => void;
   onExitRoom: () => void;
   onOpenApiKeyModal: () => void;
   onOpenCloudSetupModal: () => void;
@@ -45,6 +50,7 @@ interface HeaderProps {
 export function Header({
   currentUser,
   accountRole,
+  isPresenterDevice,
   isVerifyingAuth,
   isSyncingRole,
   activeRoomCode,
@@ -55,6 +61,8 @@ export function Header({
   onChangeAgeMode,
   onInstantSwitchRole,
   onOpenRoleOnboarding,
+  onLockPresenterMode,
+  onBrandSecretTap,
   onExitRoom,
   onOpenApiKeyModal,
   onOpenCloudSetupModal,
@@ -120,14 +128,31 @@ export function Header({
             )}
 
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+              <button
+                type="button"
+                onClick={onBrandSecretTap}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs focus:outline-none"
+                aria-label="FairGrade AI"
+              >
                 <Scale className="h-4 w-4" />
-              </div>
+              </button>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
                     FairGrade AI
                   </h1>
+                  {!isPresenterDevice && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                        isTeacher
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      <AccountRoleIcon role={accountRole} className="h-3 w-3" />
+                      <span>{isTeacher ? 'Teacher' : 'Student'}</span>
+                    </span>
+                  )}
                   {activeRoomCode && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                       <DoorOpen className="h-3 w-3 text-indigo-300" />
@@ -154,40 +179,42 @@ export function Header({
 
           {/* Right Action Bar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Instant 1-Click Teacher <-> Student Persona Switcher */}
-            <div
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 shadow-2xs"
-              role="group"
-              aria-label="Switch active role view"
-              title="Switch instantaneously between Teacher and Student perspectives"
-            >
-              <button
-                type="button"
-                onClick={() => onInstantSwitchRole('teacher')}
-                aria-pressed={isTeacher}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  isTeacher
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+            {/* Instant 1-Click Teacher <-> Student Switcher (Unlocked ONLY on Presenter Device) */}
+            {isPresenterDevice && (
+              <div
+                className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 shadow-2xs"
+                role="group"
+                aria-label="Presenter role switcher"
+                title="Presenter device control: switch instantaneously between Teacher and Student"
               >
-                <GraduationCap className="h-3.5 w-3.5" />
-                <span>Teacher</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onInstantSwitchRole('student')}
-                aria-pressed={!isTeacher}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  !isTeacher
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" />
-                <span>Student</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onInstantSwitchRole('teacher')}
+                  aria-pressed={isTeacher}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    isTeacher
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <AccountRoleIcon role="teacher" className="h-3.5 w-3.5" />
+                  <span>Teacher</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInstantSwitchRole('student')}
+                  aria-pressed={!isTeacher}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    !isTeacher
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <AccountRoleIcon role="student" className="h-3.5 w-3.5" />
+                  <span>Student</span>
+                </button>
+              </div>
+            )}
 
             {/* Quick Invite Copy when Teacher is inside a room */}
             {isTeacher && activeRoomCode && (
@@ -334,18 +361,35 @@ export function Header({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      onOpenRoleOnboarding();
-                    }}
-                    className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
-                    <span>Open Role Selection Screen</span>
-                  </button>
+                  {isPresenterDevice && (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          onOpenRoleOnboarding();
+                        }}
+                        className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>Open Role Selection Screen</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          onLockPresenterMode();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-amber-700 transition hover:bg-amber-50"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Lock Presenter Mode</span>
+                      </button>
+                    </>
+                  )}
 
                   <button
                     type="button"

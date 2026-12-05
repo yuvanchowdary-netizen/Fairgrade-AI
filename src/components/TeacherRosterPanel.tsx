@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ALL_ROLES, type CheckIn, type RoomState, type StudentRole } from '../types';
 import { ROLE_STYLES, getInitials } from '../utils/roleStyles';
+import { ProjectRoleIcon } from './RoleIcon';
 
 interface TeacherRosterPanelProps {
   room: RoomState;
@@ -256,6 +257,12 @@ export function TeacherRosterPanel({
                     </div>
 
                     <div className="flex items-center gap-2">
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+                        title={student.role}
+                      >
+                        <ProjectRoleIcon role={student.role} className="h-3.5 w-3.5" />
+                      </span>
                       <select
                         value={student.role}
                         onChange={(e) =>

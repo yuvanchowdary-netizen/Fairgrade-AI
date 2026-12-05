@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ALL_ROLES, type AgeMode, type AuthUser, type RoomState, type StudentRole } from '../types';
 import { ROLE_STYLES } from '../utils/roleStyles';
+import { AccountRoleIcon, ProjectRoleIcon } from './RoleIcon';
 
 interface StudentJoinRoomPageProps {
   studentUser: AuthUser;
@@ -79,20 +80,25 @@ export function StudentJoinRoomPage({
     <div className="mx-auto max-w-5xl space-y-6">
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold tracking-wider text-emerald-700 uppercase">
-              Student Lobby
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
-              {isPrimary
-                ? `Hi ${studentUser.displayName.split(' ')[0]}! Ready to join your team?`
-                : `Welcome, ${studentUser.displayName}`}
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              {isPrimary
-                ? 'Type the secret room code from your teacher and pick your job in the group.'
-                : 'Enter the Project Room Code shared by your teacher and choose your assigned team role.'}
-            </p>
+          <div className="flex items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+              <AccountRoleIcon role="student" className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="inline-flex items-center gap-1 text-xs font-bold tracking-wider text-emerald-700 uppercase">
+                Student Lobby
+              </p>
+              <h2 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+                {isPrimary
+                  ? `Hi ${studentUser.displayName.split(' ')[0]}! Ready to join your team?`
+                  : `Welcome, ${studentUser.displayName}`}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {isPrimary
+                  ? 'Type the secret room code from your teacher and pick your job in the group.'
+                  : 'Enter the Project Room Code shared by your teacher and choose your assigned team role.'}
+              </p>
+            </div>
           </div>
 
           <button
@@ -164,11 +170,18 @@ export function StudentJoinRoomPage({
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
-                        >
-                          {role}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+                          >
+                            <ProjectRoleIcon role={role} className="h-4 w-4" />
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+                          >
+                            {role}
+                          </span>
+                        </div>
                         {selected && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
                       </div>
                       <p className="mt-1.5 text-[11px] leading-snug text-slate-600">{desc}</p>
@@ -252,8 +265,15 @@ export function StudentJoinRoomPage({
                           {room.projectName}
                         </p>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        {myEntry ? `Your role: ${myEntry.role}` : `${room.students.length} teammates`}
+                      <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                        {myEntry ? (
+                          <>
+                            <ProjectRoleIcon role={myEntry.role} className="h-3.5 w-3.5 text-emerald-700" />
+                            <span>Your role: {myEntry.role}</span>
+                          </>
+                        ) : (
+                          <span>{room.students.length} teammates</span>
+                        )}
                       </p>
                     </div>
                     <ArrowRight className="h-4 w-4 shrink-0 text-emerald-600" />

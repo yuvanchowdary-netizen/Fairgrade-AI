@@ -296,7 +296,13 @@ export function App() {
   };
 
   const handleLoadSampleRoom = async () => {
-    const sample = buildSampleRoomState('ROOM-101');
+    const base = buildSampleRoomState('ROOM-101');
+    const sample: RoomState = {
+      ...base,
+      teacherUid: currentUser?.uid ?? base.teacherUid,
+      teacherName: currentUser?.displayName ?? base.teacherName,
+      teacherEmail: currentUser?.email ?? base.teacherEmail,
+    };
     const saved = await publishRoomState(sample);
     setActiveRoomCode(saved.roomCode);
     setRoomState(saved);

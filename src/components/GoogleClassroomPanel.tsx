@@ -152,8 +152,9 @@ export function GoogleClassroomPanel({
     setIsLoadingCourses(true);
 
     let tokenToUse = activeToken || oauthToken;
-    if (!tokenToUse || !hasClassroomScopesGranted()) {
-      const authRes = await requestGoogleClassroomAccess();
+    const retryWithConsent = Boolean(error);
+    if (!tokenToUse || !hasClassroomScopesGranted() || retryWithConsent) {
+      const authRes = await requestGoogleClassroomAccess({ forceConsent: retryWithConsent });
       if (authRes.error || !authRes.oauthToken) {
         setError(authRes.error ?? 'Could not authorize Google Classroom.');
         setIsLoadingCourses(false);

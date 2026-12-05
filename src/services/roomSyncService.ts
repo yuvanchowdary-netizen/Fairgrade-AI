@@ -2,8 +2,10 @@ import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type Auth,
 } from 'firebase/auth';
@@ -235,15 +237,36 @@ export function getFirebaseConfigSource(): 'localStorage' | 'env' | 'none' {
 
 export function parseFirebaseConfig(raw: string): FirebaseConfigObject | null {
   if (!raw.trim()) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<FirebaseConfigObject>;
-    if (parsed && typeof parsed.apiKey === 'string' && typeof parsed.projectId === 'string') {
-      return parsed as FirebaseConfigObject;
+
+  const tryParse = (candidate: string): FirebaseConfigObject | null => {
+    try {
+      const parsed = JSON.parse(candidate) as Partial<FirebaseConfigObject>;
+      if (parsed && typeof parsed.apiKey === 'string' && typeof parsed.projectId === 'string') {
+        return parsed as FirebaseConfigObject;
+      }
+      return null;
+    } catch {
+      return null;
     }
-    return null;
-  } catch {
-    return null;
-  }
+  };
+
+  const direct = tryParse(raw.trim());
+  if (direct) return direct;
+
+  // Support pasting raw JS snippets directly from Firebase Console:
+  // e.g. `const firebaseConfig = { apiKey: "...", projectId: "..." };`
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+
+  const objectLiteral = raw
+    .slice(start, end + 1)
+    .replace(/\/\/.*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+    .replace(/,\s*([}\]])/g, '$1');
+
+  return tryParse(objectLiteral);
 }
 
 export function saveFirebaseConfigRaw(raw: string): { ok: boolean; error?: string } {
@@ -608,6 +631,29 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<{
   }
 }
 
+function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const origin = typeof window !== 'undefined' ? window.location.hostname : 'fairgrade-ai.vercel.app';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${origin}" is not authorized in Firebase. Add "${origin}" under Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is disabled in Firebase. Enable it under Firebase Console -> Authentication -> Sign-in method -> Google.';
+    case 'auth/invalid-api-key':
+      return 'Your Firebase apiKey looks invalid. Re-copy the web config from Firebase Console -> Project settings.';
+    case 'auth/popup-closed-by-user':
+      return 'Google Sign-In popup was closed before completing.';
+    case 'auth/network-request-failed':
+      return 'Network error contacting Firebase Auth. Check your connection or ad blocker.';
+    default:
+      return err instanceof Error ? err.message : 'Google Sign-In failed.';
+  }
+}
+
 export async function signInWithGoogleAccount(options?: {
   includeClassroomScopes?: boolean;
 }): Promise<{
@@ -623,17 +669,17 @@ export async function signInWithGoogleAccount(options?: {
 
   const clients = getFirebaseClients();
   if (clients) {
-    try {
-      const provider = new GoogleAuthProvider();
-      for (const scope of scopes) {
-        if (scope !== 'openid' && scope !== 'email' && scope !== 'profile') {
-          provider.addScope(scope);
-        }
+    const provider = new GoogleAuthProvider();
+    for (const scope of scopes) {
+      if (scope !== 'openid' && scope !== 'email' && scope !== 'profile') {
+        provider.addScope(scope);
       }
-      provider.setCustomParameters({
-        prompt: options?.includeClassroomScopes ? 'consent' : 'select_account',
-      });
+    }
+    provider.setCustomParameters({
+      prompt: options?.includeClassroomScopes ? 'consent' : 'select_account',
+    });
 
+    try {
       const result = await signInWithPopup(clients.auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       const oauthToken = credential?.accessToken ?? '';
@@ -654,9 +700,21 @@ export async function signInWithGoogleAccount(options?: {
       saveStoredAuthSession(user);
       return { user, oauthToken };
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(clients.auth, provider);
+          return { user: null };
+        } catch (redirectErr) {
+          return { user: null, error: formatFirebaseAuthError(redirectErr) };
+        }
+      }
       return {
         user: null,
-        error: err instanceof Error ? err.message : 'Google Sign-In failed.',
+        error: formatFirebaseAuthError(err),
       };
     }
   }
@@ -701,13 +759,19 @@ export async function signInWithGoogleAccount(options?: {
   };
 }
 
-export async function requestGoogleClassroomAccess(): Promise<{
+export async function requestGoogleClassroomAccess(options?: {
+  forceConsent?: boolean;
+}): Promise<{
   oauthToken?: string;
   error?: string;
 }> {
-  const existingToken = getGoogleOAuthToken();
-  if (existingToken && hasClassroomScopesGranted()) {
-    return { oauthToken: existingToken };
+  if (options?.forceConsent) {
+    saveGoogleOAuthToken('');
+  } else {
+    const existingToken = getGoogleOAuthToken();
+    if (existingToken && hasClassroomScopesGranted()) {
+      return { oauthToken: existingToken };
+    }
   }
 
   const clients = getFirebaseClients();
@@ -789,6 +853,18 @@ export function subscribeToAuth(callback: (user: AuthUser | null) => void): () =
     callback(getStoredAuthSession());
     return () => {};
   }
+
+  void getRedirectResult(clients.auth)
+    .then((result) => {
+      if (!result) return;
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      if (credential?.accessToken) {
+        saveGoogleOAuthToken(credential.accessToken, BASE_GOOGLE_SCOPES.join(' '));
+      }
+    })
+    .catch(() => {
+      // Redirect errors are surfaced on explicit sign-in attempts.
+    });
 
   return onAuthStateChanged(clients.auth, (fbUser) => {
     if (fbUser) {

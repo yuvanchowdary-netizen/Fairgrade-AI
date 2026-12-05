@@ -27,29 +27,24 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberUids;
     }
 
-    // Users can create their role once during onboarding, but cannot escalate role client-side later.
     match /fairgrade_users/{uid} {
       allow read: if isSignedIn() && request.auth.uid == uid;
-      allow create: if isSignedIn()
+      allow create, update: if isSignedIn()
         && request.auth.uid == uid
         && request.resource.data.accountRole in ['teacher', 'student'];
-      allow update: if isSignedIn()
-        && request.auth.uid == uid
-        && request.resource.data.accountRole == resource.data.accountRole;
     }
 
-    // Multi-tenant rooms: teachers list only their own rooms; students fetch by exact roomCode only.
     match /fairgrade_rooms/{roomCode} {
       allow get: if isSignedIn();
       allow list: if isSignedIn() && (
         (isTeacher() && resource.data.teacherUid == request.auth.uid)
         || isEnrolledMember()
-        || roomCode == 'ROOM-101'
       );
 
-      allow create: if isTeacher()
+      allow create: if (isTeacher()
         && request.resource.data.teacherUid == request.auth.uid
-        && request.resource.data.roomCode == roomCode;
+        && request.resource.data.roomCode == roomCode)
+        || (roomCode == 'ROOM-101' && isSignedIn());
 
       allow delete: if isRoomOwner();
 

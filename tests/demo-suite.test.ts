@@ -128,6 +128,7 @@ import {
   generateSmartNudge,
   runGenuineProofAudit,
 } from '../src/services/geminiService';
+import { sanitizeCsvCell, sanitizeHttpUrl } from '../src/utils/security';
 import type { CheckIn } from '../src/types';
 
 describe('1. Presenter Device Lock (presenterModeService)', () => {
@@ -603,5 +604,35 @@ describe('7. Gemini Service Simulated Fallbacks (geminiService)', () => {
     });
     assert.equal(report.cards.length, 0);
     assert.ok(report.projectSummary.length > 0);
+  });
+});
+
+describe('8. Security & Injection Guards (security.ts)', () => {
+  it('TC28: sanitizeHttpUrl blocks javascript:, data:, and vbscript: XSS links', () => {
+    assert.equal(sanitizeHttpUrl('javascript:alert(1)'), null);
+    assert.equal(sanitizeHttpUrl('  JAVASCRIPT:fetch("https://evil.test")  '), null);
+    assert.equal(sanitizeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+    assert.equal(sanitizeHttpUrl('vbscript:msgbox(1)'), null);
+    assert.equal(sanitizeHttpUrl('not a url'), null);
+  });
+
+  it('TC29: sanitizeHttpUrl permits valid http/https links cleanly', () => {
+    assert.equal(
+      sanitizeHttpUrl('https://docs.google.com/presentation/d/abc123/edit'),
+      'https://docs.google.com/presentation/d/abc123/edit',
+    );
+    assert.equal(sanitizeHttpUrl('http://localhost:5173/test'), 'http://localhost:5173/test');
+  });
+
+  it('TC30: sanitizeCsvCell neutralizes spreadsheet formula injection triggers', () => {
+    assert.equal(
+      sanitizeCsvCell('=HYPERLINK("https://evil.test","click")'),
+      `"'=HYPERLINK(""https://evil.test"",""click"")"`,
+    );
+    assert.equal(sanitizeCsvCell('+cmd|/C calc!A0'), `'+cmd|/C calc!A0`);
+    assert.equal(sanitizeCsvCell('-2+3'), `'-2+3`);
+    assert.equal(sanitizeCsvCell('@SUM(A1:A10)'), `'@SUM(A1:A10)`);
+    assert.equal(sanitizeCsvCell('Maya Lin'), 'Maya Lin');
+    assert.equal(sanitizeCsvCell(94), '94');
   });
 });

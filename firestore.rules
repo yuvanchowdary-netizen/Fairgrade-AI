@@ -27,6 +27,8 @@ service cloud.firestore {
         && request.auth.uid in resource.data.memberUids;
     }
 
+    // For strict post-hackathon production, lock role updates to immutable by requiring:
+    // `request.resource.data.accountRole == resource.data.accountRole` on update.
     match /fairgrade_users/{uid} {
       allow read: if isSignedIn() && request.auth.uid == uid;
       allow create, update: if isSignedIn()
@@ -49,15 +51,23 @@ service cloud.firestore {
       allow delete: if isRoomOwner();
 
       // Room owners have full control. Students may enroll or append check-ins only when unlocked
-      // (or already enrolled) and may never alter overrides, teacher ownership, or access locks.
+      // (or already enrolled), cannot delete existing check-ins or members, and cannot modify
+      // teacher overrides, room title, ownership, or access locks.
       allow update: if isRoomOwner() || (
         isSignedIn()
         && (resource.data.isLocked != true || isEnrolledMember())
         && request.resource.data.overrides == resource.data.overrides
         && request.resource.data.teacherUid == resource.data.teacherUid
+        && request.resource.data.projectName == resource.data.projectName
         && request.resource.data.isLocked == resource.data.isLocked
         && request.resource.data.restrictToRoster == resource.data.restrictToRoster
         && request.resource.data.roomCode == resource.data.roomCode
+        && request.resource.data.checkIns is list
+        && resource.data.checkIns is list
+        && request.resource.data.checkIns.size() >= resource.data.checkIns.size()
+        && (!(resource.data.memberUids is list)
+          || (request.resource.data.memberUids is list
+              && request.resource.data.memberUids.hasAll(resource.data.memberUids)))
       );
     }
   }

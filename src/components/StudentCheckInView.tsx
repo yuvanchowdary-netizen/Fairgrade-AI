@@ -31,6 +31,7 @@ import {
 } from '../types';
 import { formatRelativeDay, formatTimestamp } from '../utils/dateFormat';
 import { ROLE_STYLES, countWords, getInitials } from '../utils/roleStyles';
+import { sanitizeHttpUrl } from '../utils/security';
 import { ProjectRoleIcon } from './RoleIcon';
 
 interface SpeechRecognitionAlternativeLike {
@@ -369,8 +370,10 @@ export function StudentCheckInView({
   const commitCheckIn = async (clarification?: string, nudgeQuestion?: string) => {
     if (!activeStudent) return;
 
+    const safeProofLink = sanitizeHttpUrl(proofLink) ?? undefined;
+
     const proof: ProofAttachment = {
-      link: proofLink.trim() ? proofLink.trim() : undefined,
+      link: safeProofLink,
       imageUrl: droppedFile?.isImage ? droppedFile.fileDataUrl : undefined,
       imageName: droppedFile?.isImage ? droppedFile.fileName : undefined,
       fileDataUrl: droppedFile?.fileDataUrl,
@@ -1176,11 +1179,11 @@ export function StudentCheckInView({
                     {/* Proof of Work Previews */}
                     {(ci.proof.link || ci.proof.imageUrl || isNonImageFile) && (
                       <div className="flex flex-wrap items-start gap-3 pt-1">
-                        {ci.proof.link && (
+                        {sanitizeHttpUrl(ci.proof.link) && (
                           <a
-                            href={ci.proof.link}
+                            href={sanitizeHttpUrl(ci.proof.link) ?? undefined}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50"
                           >
                             <Link2 className="h-3.5 w-3.5 shrink-0" />

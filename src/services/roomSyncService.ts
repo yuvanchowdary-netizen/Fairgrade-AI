@@ -837,6 +837,15 @@ export function signInWithDemoAccount(params: {
 export async function signOutAccount(): Promise<void> {
   saveGoogleOAuthToken('');
   saveStoredAuthSession(null);
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+      channel.postMessage({ type: 'auth-signout' });
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel errors.
+    }
+  }
   const clients = getFirebaseClients();
   if (clients) {
     try {
@@ -848,10 +857,22 @@ export async function signOutAccount(): Promise<void> {
 }
 
 export function subscribeToAuth(callback: (user: AuthUser | null) => void): () => void {
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+    channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === 'auth-signout') {
+        callback(null);
+      }
+    };
+  }
+
   const clients = getFirebaseClients();
   if (!clients) {
     callback(getStoredAuthSession());
-    return () => {};
+    return () => {
+      channel?.close();
+    };
   }
 
   void getRedirectResult(clients.auth)
@@ -866,7 +887,7 @@ export function subscribeToAuth(callback: (user: AuthUser | null) => void): () =
       // Redirect errors are surfaced on explicit sign-in attempts.
     });
 
-  return onAuthStateChanged(clients.auth, (fbUser) => {
+  const unsubFirebase = onAuthStateChanged(clients.auth, (fbUser) => {
     if (fbUser) {
       void loadAccountRole(fbUser.uid).then((role) => {
         const user: AuthUser = {
@@ -886,6 +907,11 @@ export function subscribeToAuth(callback: (user: AuthUser | null) => void): () =
       callback(localSession?.provider === 'firebase-google' ? null : localSession);
     }
   });
+
+  return () => {
+    channel?.close();
+    unsubFirebase();
+  };
 }
 
 /**

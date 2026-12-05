@@ -33,6 +33,7 @@ import type {
   ClassroomStudentProfile,
   ClassroomSubmission,
 } from '../types';
+import { sanitizeHttpUrl } from '../utils/security';
 
 export interface ClassroomRoomImportPayload {
   course: ClassroomCourse;
@@ -542,19 +543,23 @@ export function GoogleClassroomPanel({
                                 </span>
                               ) : (
                                 <div className="flex flex-wrap gap-1.5">
-                                  {sub.attachments.map((att) => (
-                                    <a
-                                      key={att.id}
-                                      href={att.alternateLink}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
-                                    >
-                                      <FileSpreadsheet className="h-3 w-3" />
-                                      <span className="max-w-[170px] truncate">{att.title}</span>
-                                      <ExternalLink className="h-3 w-3 shrink-0" />
-                                    </a>
-                                  ))}
+                                  {sub.attachments.map((att) => {
+                                    const safeHref = sanitizeHttpUrl(att.alternateLink);
+                                    if (!safeHref) return null;
+                                    return (
+                                      <a
+                                        key={att.id}
+                                        href={safeHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                                      >
+                                        <FileSpreadsheet className="h-3 w-3" />
+                                        <span className="max-w-[170px] truncate">{att.title}</span>
+                                        <ExternalLink className="h-3 w-3 shrink-0" />
+                                      </a>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </td>

@@ -33,6 +33,7 @@ import type {
 } from '../types';
 import { formatTimestamp } from '../utils/dateFormat';
 import { ROLE_STYLES, getInitials } from '../utils/roleStyles';
+import { sanitizeCsvCell } from '../utils/security';
 
 interface TeacherReportViewProps {
   roomCode: string;
@@ -83,11 +84,7 @@ function slideStatusBadgeClass(status: SlideStatus): string {
 }
 
 function escapeCsvCell(value: string | number): string {
-  const str = String(value);
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
+  return sanitizeCsvCell(value);
 }
 
 export function TeacherReportView({

@@ -4,8 +4,11 @@ import {
   Copy,
   DoorOpen,
   Link2,
+  Lock,
   Plus,
+  ShieldCheck,
   Trash2,
+  Unlock,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -18,6 +21,8 @@ interface TeacherRosterPanelProps {
   onAddStudent: (name: string, role: StudentRole, email?: string) => void;
   onUpdateStudentRole: (studentId: string, role: StudentRole) => void;
   onRemoveStudent: (studentId: string) => void;
+  onUpdateAccessSettings: (settings: { isLocked?: boolean; restrictToRoster?: boolean }) => void;
+  onDeleteRoom: () => void;
 }
 
 export function TeacherRosterPanel({
@@ -26,9 +31,12 @@ export function TeacherRosterPanel({
   onAddStudent,
   onUpdateStudentRole,
   onRemoveStudent,
+  onUpdateAccessSettings,
+  onDeleteRoom,
 }: TeacherRosterPanelProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<StudentRole>('Researcher');
@@ -130,6 +138,75 @@ export function TeacherRosterPanel({
               </>
             )}
           </button>
+        </div>
+
+        {/* Access Security Controls */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-indigo-200/70 pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onUpdateAccessSettings({ isLocked: !room.isLocked })}
+              aria-pressed={Boolean(room.isLocked)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                room.isLocked
+                  ? 'border-amber-300 bg-amber-100 text-amber-900'
+                  : 'border-indigo-200 bg-white text-slate-700 hover:bg-indigo-50'
+              }`}
+            >
+              {room.isLocked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              <span>{room.isLocked ? 'Room Locked (New Joins Blocked)' : 'Room Open for Joins'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateAccessSettings({ restrictToRoster: !room.restrictToRoster })
+              }
+              aria-pressed={Boolean(room.restrictToRoster)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                room.restrictToRoster
+                  ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                  : 'border-indigo-200 bg-white text-slate-700 hover:bg-indigo-50'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                {room.restrictToRoster ? 'Roster-Only Mode Active' : 'Allow Any Signed-In Student'}
+              </span>
+            </button>
+          </div>
+
+          {room.roomCode !== 'ROOM-101' && (
+            <div className="flex items-center gap-2">
+              {confirmDelete ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onDeleteRoom}
+                    className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-700"
+                  >
+                    Confirm Delete Room
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Room</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

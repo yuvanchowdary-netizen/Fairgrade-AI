@@ -75,7 +75,9 @@ export interface CheckIn {
   teamwork: TeamworkPulse;
   timestamp: string;
   nudgeQuestion?: string;
+  authorUid?: string;
   authorEmail?: string;
+  authorVerified?: boolean;
 }
 
 export type RoleAlignment = 'High' | 'Medium' | 'Low';
@@ -212,6 +214,9 @@ export interface RoomState {
   teacherUid?: string;
   teacherName?: string;
   teacherEmail?: string;
+  memberUids?: string[];
+  isLocked?: boolean;
+  restrictToRoster?: boolean;
   students: Student[];
   checkIns: CheckIn[];
   overrides: Record<string, TeacherOverride>;

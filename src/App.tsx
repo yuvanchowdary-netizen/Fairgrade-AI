@@ -11,13 +11,17 @@ import { StudentJoinRoomPage } from './components/StudentJoinRoomPage';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { TeacherReportView } from './components/TeacherReportView';
 import { TeacherRosterPanel } from './components/TeacherRosterPanel';
-import { buildSimulatedSlideActivity } from './services/driveTrackerService';
+import {
+  buildSimulatedSlideActivity,
+  fetchGoogleSlideEditHistory,
+} from './services/driveTrackerService';
 import { generateGradingReport, getEffectiveApiKey } from './services/geminiService';
 import {
   addManualStudentToRoom,
   appendCheckInToRoom,
   buildSampleRoomState,
   createProjectRoom,
+  deleteProjectRoom,
   ensureSampleRoomExists,
   findRoomByCode,
   getGoogleOAuthToken,
@@ -35,6 +39,7 @@ import {
   subscribeToAuth,
   subscribeToRoom,
   subscribeToRoomDirectory,
+  updateRoomAccessSettings,
   updateRoomSharedDoc,
   updateRoomStudentRole,
   updateRoomTeacherOverride,
@@ -139,10 +144,10 @@ export function App() {
   }, [configVersion]);
 
   useEffect(() => {
-    return subscribeToRoomDirectory((rooms) => {
+    return subscribeToRoomDirectory(currentUser, accountRole, (rooms) => {
       setAllRooms(rooms);
     });
-  }, [configVersion]);
+  }, [currentUser, accountRole, configVersion]);
 
   useEffect(() => {
     if (!activeRoomCode) return;
@@ -346,13 +351,24 @@ export function App() {
       };
     });
 
-    const initialSlideActivity =
-      payload.primaryDocUrl && payload.isDemo
-        ? buildSimulatedSlideActivity({
-            url: payload.primaryDocUrl,
-            students: initialStudents,
-          })
-        : null;
+    let initialSlideActivity: SlideActivitySummary | null = null;
+    if (payload.primaryDocUrl) {
+      if (payload.isDemo) {
+        initialSlideActivity = buildSimulatedSlideActivity({
+          url: payload.primaryDocUrl,
+          students: initialStudents,
+        });
+      } else if (oauthToken) {
+        const liveSlides = await fetchGoogleSlideEditHistory({
+          url: payload.primaryDocUrl,
+          oauthToken,
+          students: initialStudents,
+        });
+        if (liveSlides.summary) {
+          initialSlideActivity = liveSlides.summary;
+        }
+      }
+    }
 
     const created = await createProjectRoom({
       projectName: payload.assignment.title,
@@ -510,6 +526,38 @@ export function App() {
     void updateRoomTeacherOverride(activeRoomCode, studentId, null).then((updated) => {
       if (updated) setRoomState(updated);
     });
+  };
+
+  const handleUpdateAccessSettings = (settings: {
+    isLocked?: boolean;
+    restrictToRoster?: boolean;
+  }) => {
+    if (!activeRoomCode) return;
+    void updateRoomAccessSettings(activeRoomCode, settings).then((updated) => {
+      if (updated) {
+        setRoomState(updated);
+        showToast(
+          settings.isLocked !== undefined
+            ? settings.isLocked
+              ? `Room ${activeRoomCode} locked — new joins blocked.`
+              : `Room ${activeRoomCode} unlocked for student joins.`
+            : settings.restrictToRoster
+              ? `Roster-Only Mode enabled for ${activeRoomCode}.`
+              : `Any signed-in student can now join ${activeRoomCode}.`,
+        );
+      }
+    });
+  };
+
+  const handleDeleteActiveRoom = async () => {
+    if (!activeRoomCode || activeRoomCode === 'ROOM-101') return;
+    const deletedCode = activeRoomCode;
+    await deleteProjectRoom(deletedCode);
+    setActiveRoomCode(null);
+    setRoomState(null);
+    setReport(null);
+    syncRoomParamInUrl(null);
+    showToast(`Deleted project room ${deletedCode}.`);
   };
 
   // Seed ROOM-101 sample room lazily once for demo discoverability.
@@ -670,6 +718,8 @@ export function App() {
                 onAddStudent={handleAddStudent}
                 onUpdateStudentRole={handleUpdateStudentRole}
                 onRemoveStudent={handleRemoveStudent}
+                onUpdateAccessSettings={handleUpdateAccessSettings}
+                onDeleteRoom={() => void handleDeleteActiveRoom()}
               />
             )}
           </>

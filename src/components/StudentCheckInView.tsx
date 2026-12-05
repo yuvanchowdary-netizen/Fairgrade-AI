@@ -406,7 +406,9 @@ export function StudentCheckInView({
         feedback: teamworkFeedback.trim() || 'Checked in and shared progress with the group.',
       },
       nudgeQuestion,
+      authorUid: currentUser?.uid ?? activeStudent.uid,
       authorEmail: currentUser?.email ?? activeStudent.email,
+      authorVerified: Boolean(currentUser && !currentUser.isSimulated),
     });
 
     const savedName = activeStudent.name;
@@ -1115,6 +1117,12 @@ export function StudentCheckInView({
                         >
                           {ci.role}
                         </span>
+                        {ci.authorVerified && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <ShieldCheck className="h-3 w-3" />
+                            Google Verified
+                          </span>
+                        )}
                       </div>
                       <span className="text-xs text-slate-600">
                         {formatRelativeDay(ci.timestamp)} &bull; {formatTimestamp(ci.timestamp)}

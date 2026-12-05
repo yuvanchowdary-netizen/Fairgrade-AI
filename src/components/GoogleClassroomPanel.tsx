@@ -21,8 +21,10 @@ import {
   type DemoClassroomBundle,
 } from '../services/classroomService';
 import {
+  getOAuthTokenRemainingMinutes,
   hasClassroomScopesGranted,
   isLiveGoogleAuthAvailable,
+  isOAuthTokenExpired,
   requestGoogleClassroomAccess,
 } from '../services/roomSyncService';
 import type {
@@ -99,6 +101,8 @@ export function GoogleClassroomPanel({
 
   const liveAuthReady = isLiveGoogleAuthAvailable();
   const hasClassroomScopes = hasClassroomScopesGranted();
+  const tokenExpired = isOAuthTokenExpired();
+  const remainingMinutes = getOAuthTokenRemainingMinutes();
 
   const loadLiveCourseDetails = async (token: string, courseId: string) => {
     setIsLoadingAssignmentData(true);
@@ -346,6 +350,23 @@ export function GoogleClassroomPanel({
           </button>
         </div>
       </div>
+
+      {mode === 'live' && (tokenExpired || (remainingMinutes !== null && remainingMinutes <= 5)) && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+          <span>
+            {tokenExpired
+              ? 'Your Google Classroom OAuth access token has expired.'
+              : `Your Google OAuth session expires in ~${remainingMinutes} min.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleConnectLiveClassroom()}
+            className="shrink-0 font-bold text-amber-900 underline underline-offset-2 hover:text-indigo-700"
+          >
+            Re-authorize Google Classroom
+          </button>
+        </div>
+      )}
 
       {!liveAuthReady && mode === 'idle' && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">

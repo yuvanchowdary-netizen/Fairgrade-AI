@@ -5,28 +5,64 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function userRole() {
+    function hasTeacherClaim() {
+      return isSignedIn() && request.auth.token.role == 'teacher';
+    }
+
+    function storedRole() {
       return get(/databases/$(database)/documents/fairgrade_users/$(request.auth.uid)).data.accountRole;
     }
 
     function isTeacher() {
-      return isSignedIn() && userRole() == 'teacher';
+      return hasTeacherClaim() || (isSignedIn() && storedRole() == 'teacher');
     }
 
+    function isRoomOwner() {
+      return isTeacher() && resource.data.teacherUid == request.auth.uid;
+    }
+
+    function isEnrolledMember() {
+      return isSignedIn()
+        && resource.data.memberUids is list
+        && request.auth.uid in resource.data.memberUids;
+    }
+
+    // Users can create their role once during onboarding, but cannot escalate role client-side later.
     match /fairgrade_users/{uid} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid;
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.accountRole in ['teacher', 'student'];
+      allow update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.accountRole == resource.data.accountRole;
     }
 
+    // Multi-tenant rooms: teachers list only their own rooms; students fetch by exact roomCode only.
     match /fairgrade_rooms/{roomCode} {
-      allow read: if isSignedIn();
-      allow create: if isTeacher();
-      allow delete: if isTeacher() && resource.data.teacherUid == request.auth.uid;
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (
+        (isTeacher() && resource.data.teacherUid == request.auth.uid)
+        || isEnrolledMember()
+        || roomCode == 'ROOM-101'
+      );
 
-      // Teachers can update any field; students cannot modify teacher overrides or room ownership.
-      allow update: if isTeacher() || (
-        isSignedIn() &&
-        request.resource.data.overrides == resource.data.overrides &&
-        request.resource.data.teacherUid == resource.data.teacherUid
+      allow create: if isTeacher()
+        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.roomCode == roomCode;
+
+      allow delete: if isRoomOwner();
+
+      // Room owners have full control. Students may enroll or append check-ins only when unlocked
+      // (or already enrolled) and may never alter overrides, teacher ownership, or access locks.
+      allow update: if isRoomOwner() || (
+        isSignedIn()
+        && (resource.data.isLocked != true || isEnrolledMember())
+        && request.resource.data.overrides == resource.data.overrides
+        && request.resource.data.teacherUid == resource.data.teacherUid
+        && request.resource.data.isLocked == resource.data.isLocked
+        && request.resource.data.restrictToRoster == resource.data.restrictToRoster
+        && request.resource.data.roomCode == resource.data.roomCode
       );
     }
   }

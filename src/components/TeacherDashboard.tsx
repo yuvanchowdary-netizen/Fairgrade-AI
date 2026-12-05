@@ -9,7 +9,9 @@ import {
   DoorOpen,
   FileSpreadsheet,
   Link2,
+  Lock,
   Plus,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import type { AuthUser, RoomState } from '../types';
@@ -278,6 +280,18 @@ export function TeacherDashboard({
                     <h4 className="truncate text-sm font-bold text-slate-900">
                       {room.projectName}
                     </h4>
+                    {room.isLocked && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        <Lock className="h-2.5 w-2.5" />
+                        Locked
+                      </span>
+                    )}
+                    {room.restrictToRoster && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <ShieldCheck className="h-2.5 w-2.5" />
+                        Roster Only
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">

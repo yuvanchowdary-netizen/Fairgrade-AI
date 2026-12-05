@@ -9,12 +9,15 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getFirestore,
   onSnapshot,
+  query,
   runTransaction,
   setDoc,
+  where,
   type Firestore,
 } from 'firebase/firestore';
 import {
@@ -41,6 +44,7 @@ const FIREBASE_CONFIG_STORAGE_KEY = 'fairgrade_firebase_config';
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'fairgrade_google_client_id';
 const OAUTH_TOKEN_STORAGE_KEY = 'fairgrade_google_oauth_token';
 const OAUTH_SCOPES_STORAGE_KEY = 'fairgrade_google_oauth_scopes';
+const OAUTH_EXPIRES_AT_STORAGE_KEY = 'fairgrade_google_oauth_expires_at';
 const AUTH_SESSION_STORAGE_KEY = 'fairgrade_auth_session_v2';
 const ACCOUNT_ROLES_STORAGE_KEY = 'fairgrade_account_roles_v1';
 const ROOM_INDEX_STORAGE_KEY = 'fairgrade_room_index_v1';
@@ -112,6 +116,7 @@ export const DEMO_GOOGLE_PROFILES: AuthUser[] = [
 
 interface GisTokenResponse {
   access_token?: string;
+  expires_in?: number;
   scope?: string;
   error?: string;
   error_description?: string;
@@ -311,9 +316,37 @@ export function isLiveGoogleAuthAvailable(): boolean {
 
 export function getGoogleOAuthToken(): string {
   try {
-    return sessionStorage.getItem(OAUTH_TOKEN_STORAGE_KEY)?.trim() ?? '';
+    const token = sessionStorage.getItem(OAUTH_TOKEN_STORAGE_KEY)?.trim() ?? '';
+    if (!token) return '';
+    if (isOAuthTokenExpired()) return '';
+    return token;
   } catch {
     return '';
+  }
+}
+
+export function getOAuthTokenRemainingMinutes(): number | null {
+  try {
+    const raw = sessionStorage.getItem(OAUTH_EXPIRES_AT_STORAGE_KEY);
+    if (!raw) return null;
+    const expiresAt = Number(raw);
+    if (!Number.isFinite(expiresAt)) return null;
+    return Math.max(0, Math.floor((expiresAt - Date.now()) / 60_000));
+  } catch {
+    return null;
+  }
+}
+
+export function isOAuthTokenExpired(): boolean {
+  try {
+    const raw = sessionStorage.getItem(OAUTH_EXPIRES_AT_STORAGE_KEY);
+    if (!raw) return false;
+    const expiresAt = Number(raw);
+    if (!Number.isFinite(expiresAt)) return false;
+    // Treat tokens with < 60s left as expired to avoid mid-request 401s.
+    return Date.now() >= expiresAt - 60_000;
+  } catch {
+    return false;
   }
 }
 
@@ -331,14 +364,21 @@ export function getGrantedGoogleScopes(): string[] {
 }
 
 export function hasClassroomScopesGranted(): boolean {
+  if (isOAuthTokenExpired()) return false;
   const granted = new Set(getGrantedGoogleScopes());
   return CLASSROOM_SCOPES.every((scope) => granted.has(scope));
 }
 
-export function saveGoogleOAuthToken(token: string, scopes?: string): void {
+export function saveGoogleOAuthToken(
+  token: string,
+  scopes?: string,
+  expiresInSeconds = 3300,
+): void {
   try {
     if (token) {
       sessionStorage.setItem(OAUTH_TOKEN_STORAGE_KEY, token);
+      const expiresAt = Date.now() + Math.max(300, expiresInSeconds) * 1000;
+      sessionStorage.setItem(OAUTH_EXPIRES_AT_STORAGE_KEY, String(expiresAt));
       if (scopes) {
         const merged = new Set([
           ...getGrantedGoogleScopes(),
@@ -349,6 +389,7 @@ export function saveGoogleOAuthToken(token: string, scopes?: string): void {
     } else {
       sessionStorage.removeItem(OAUTH_TOKEN_STORAGE_KEY);
       sessionStorage.removeItem(OAUTH_SCOPES_STORAGE_KEY);
+      sessionStorage.removeItem(OAUTH_EXPIRES_AT_STORAGE_KEY);
     }
   } catch {
     // Ignore restricted sessionStorage contexts.
@@ -490,7 +531,7 @@ async function requestGisAccessToken(
   clientId: string,
   scopes: readonly string[],
   prompt: '' | 'consent' | 'select_account',
-): Promise<{ accessToken?: string; scope?: string; error?: string }> {
+): Promise<{ accessToken?: string; expiresIn?: number; scope?: string; error?: string }> {
   const loaded = await loadGisScript();
   const win = window as Window & { google?: GoogleIdentityGlobal };
   const oauth2 = win.google?.accounts?.oauth2;
@@ -516,6 +557,7 @@ async function requestGisAccessToken(
         }
         resolve({
           accessToken: response.access_token,
+          expiresIn: response.expires_in,
           scope: response.scope ?? scopes.join(' '),
         });
       },
@@ -635,7 +677,11 @@ export async function signInWithGoogleAccount(options?: {
       return { user: null, error: 'Signed in, but could not load your Google profile.' };
     }
 
-    saveGoogleOAuthToken(tokenResult.accessToken, tokenResult.scope ?? scopes.join(' '));
+    saveGoogleOAuthToken(
+      tokenResult.accessToken,
+      tokenResult.scope ?? scopes.join(' '),
+      tokenResult.expiresIn ?? 3300,
+    );
     const persistedRole = getSavedAccountRole(profile.uid);
     const user: AuthUser = {
       ...profile,
@@ -683,7 +729,11 @@ export async function requestGoogleClassroomAccess(): Promise<{
     if (tokenResult.error || !tokenResult.accessToken) {
       return { error: tokenResult.error ?? 'Google Classroom authorization was cancelled.' };
     }
-    saveGoogleOAuthToken(tokenResult.accessToken, tokenResult.scope);
+    saveGoogleOAuthToken(
+      tokenResult.accessToken,
+      tokenResult.scope,
+      tokenResult.expiresIn ?? 3300,
+    );
     return { oauthToken: tokenResult.accessToken };
   }
 
@@ -832,6 +882,17 @@ function addToRoomIndex(roomCode: string): void {
   }
 }
 
+function removeFromRoomIndex(roomCode: string): void {
+  const normalized = normalizeRoomCode(roomCode);
+  if (!normalized) return;
+  try {
+    const existing = readRoomIndex().filter((code) => code !== normalized);
+    localStorage.setItem(ROOM_INDEX_STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function buildSampleRoomState(roomCode = 'ROOM-101'): RoomState {
   const students = createSampleStudents();
   const now = new Date().toISOString();
@@ -841,6 +902,9 @@ export function buildSampleRoomState(roomCode = 'ROOM-101'): RoomState {
     courseName: 'Sec 2E Integrated Science',
     teacherName: 'Ms. Elena Rivera',
     teacherEmail: 'rivera@school.edu',
+    memberUids: [],
+    isLocked: false,
+    restrictToRoster: false,
     students,
     checkIns: createSampleCheckIns(),
     overrides: {},
@@ -918,27 +982,66 @@ export function listLocalRooms(): RoomState[] {
   );
 }
 
-export function subscribeToRoomDirectory(onRooms: (rooms: RoomState[]) => void): () => void {
-  const emitLocal = () => onRooms(listLocalRooms());
+function isRoomVisibleToUser(
+  room: RoomState,
+  user: AuthUser | null,
+  role: AccountRole | null,
+): boolean {
+  if (!user || !role) return room.roomCode === 'ROOM-101';
+  if (role === 'teacher') {
+    if (room.roomCode === 'ROOM-101') return true;
+    if (!room.teacherUid) return true;
+    return room.teacherUid === user.uid;
+  }
+  const savedCodes = new Set(getStudentJoinedRoomCodes(user.uid));
+  return (
+    savedCodes.has(room.roomCode) ||
+    Boolean(room.memberUids?.includes(user.uid)) ||
+    room.students.some(
+      (s) =>
+        (s.uid && s.uid === user.uid) ||
+        (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()),
+    )
+  );
+}
+
+export function subscribeToRoomDirectory(
+  user: AuthUser | null,
+  role: AccountRole | null,
+  onRooms: (rooms: RoomState[]) => void,
+): () => void {
+  const emitLocal = () => {
+    const scoped = listLocalRooms().filter((room) => isRoomVisibleToUser(room, user, role));
+    onRooms(scoped);
+  };
   emitLocal();
 
   const clients = getFirebaseClients();
   let unsubFirestore: (() => void) | null = null;
-  if (clients) {
+  if (clients && user && role && !user.isSimulated) {
+    const roomsRef = collection(clients.db, 'fairgrade_rooms');
+    const tenantQuery =
+      role === 'teacher'
+        ? query(roomsRef, where('teacherUid', '==', user.uid))
+        : query(roomsRef, where('memberUids', 'array-contains', user.uid));
+
     unsubFirestore = onSnapshot(
-      collection(clients.db, 'fairgrade_rooms'),
+      tenantQuery,
       (snapshot) => {
         const merged = new Map<string, RoomState>();
         for (const localRoom of listLocalRooms()) {
-          merged.set(localRoom.roomCode, localRoom);
+          if (isRoomVisibleToUser(localRoom, user, role)) {
+            merged.set(localRoom.roomCode, localRoom);
+          }
         }
         snapshot.forEach((docSnap) => {
           const data = docSnap.data() as RoomState;
           if (data?.roomCode) {
-            merged.set(normalizeRoomCode(data.roomCode), data);
+            const norm = normalizeRoomCode(data.roomCode);
+            merged.set(norm, data);
             try {
-              localStorage.setItem(getLocalRoomKey(data.roomCode), JSON.stringify(data));
-              addToRoomIndex(data.roomCode);
+              localStorage.setItem(getLocalRoomKey(norm), JSON.stringify(data));
+              addToRoomIndex(norm);
             } catch {
               // Ignore storage quota errors.
             }
@@ -1055,6 +1158,9 @@ export async function createProjectRoom(params: {
     teacherUid: params.teacher.uid,
     teacherName: params.teacher.displayName,
     teacherEmail: params.teacher.email,
+    memberUids: [],
+    isLocked: false,
+    restrictToRoster: false,
     students: params.initialStudents ?? [],
     checkIns: [],
     overrides: {},
@@ -1065,6 +1171,81 @@ export async function createProjectRoom(params: {
   };
 
   return publishRoomState(room);
+}
+
+export async function updateRoomAccessSettings(
+  roomCode: string,
+  settings: { isLocked?: boolean; restrictToRoster?: boolean },
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const applySettings = (base: RoomState): RoomState => ({
+    ...base,
+    isLocked: settings.isLocked !== undefined ? settings.isLocked : base.isLocked,
+    restrictToRoster:
+      settings.restrictToRoster !== undefined ? settings.restrictToRoster : base.restrictToRoster,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const nextLocal = applySettings(current);
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom = applySettings(base);
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function deleteProjectRoom(roomCode: string): Promise<void> {
+  const normalized = normalizeRoomCode(roomCode);
+  if (!normalized || normalized === 'ROOM-101') return;
+
+  try {
+    localStorage.removeItem(getLocalRoomKey(normalized));
+    removeFromRoomIndex(normalized);
+  } catch {
+    // Ignore storage errors.
+  }
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+      channel.postMessage({ type: 'room-delete', roomCode: normalized });
+      channel.close();
+    } catch {
+      // Ignore channel errors.
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOCAL_ROOMS_EVENT, { detail: { roomCode: normalized } }));
+  }
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    try {
+      await deleteDoc(doc(clients.db, 'fairgrade_rooms', normalized));
+    } catch {
+      // Local deletion already succeeded.
+    }
+  }
 }
 
 function readStudentRoomsMap(): Record<string, string[]> {
@@ -1133,6 +1314,23 @@ function mergeStudentIntoList(
   return { students: [...students, created], student: created };
 }
 
+function isAlreadyEnrolledInRoom(room: RoomState, user: AuthUser): boolean {
+  return (
+    Boolean(room.memberUids?.includes(user.uid)) ||
+    room.students.some(
+      (s) =>
+        (s.uid && s.uid === user.uid) ||
+        (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()),
+    )
+  );
+}
+
+function addMemberUid(existing: string[] | undefined, uid: string): string[] {
+  const set = new Set(existing ?? []);
+  set.add(uid);
+  return Array.from(set);
+}
+
 export async function joinRoomAsStudent(params: {
   roomCode: string;
   user: AuthUser;
@@ -1150,9 +1348,23 @@ export async function joinRoomAsStudent(params: {
     };
   }
 
+  const alreadyEnrolled = isAlreadyEnrolledInRoom(existing, params.user);
+  if (existing.isLocked && !alreadyEnrolled) {
+    return {
+      error: `Project room "${normalized}" is currently locked by your teacher. Ask them to unlock joining or add your email to the roster.`,
+    };
+  }
+
+  if (existing.restrictToRoster && !alreadyEnrolled) {
+    return {
+      error: `Project room "${normalized}" only allows pre-enrolled Classroom roster members (${params.user.email} is not on the roster).`,
+    };
+  }
+
   const mergedLocal = mergeStudentIntoList(existing.students, params.user, params.role);
   const nextLocal: RoomState = {
     ...existing,
+    memberUids: addMemberUid(existing.memberUids, params.user.uid),
     students: mergedLocal.students,
     updatedAt: new Date().toISOString(),
   };
@@ -1166,9 +1378,17 @@ export async function joinRoomAsStudent(params: {
       const committed = await runTransaction(clients.db, async (tx) => {
         const snap = await tx.get(ref);
         const base = snap.exists() ? (snap.data() as RoomState) : existing;
+        const enrolled = isAlreadyEnrolledInRoom(base, params.user);
+        if (base.isLocked && !enrolled) {
+          throw new Error('ROOM_LOCKED');
+        }
+        if (base.restrictToRoster && !enrolled) {
+          throw new Error('ROSTER_ONLY');
+        }
         const merged = mergeStudentIntoList(base.students, params.user, params.role);
         const nextRoom: RoomState = {
           ...base,
+          memberUids: addMemberUid(base.memberUids, params.user.uid),
           students: merged.students,
           updatedAt: new Date().toISOString(),
         };
@@ -1177,8 +1397,14 @@ export async function joinRoomAsStudent(params: {
       });
       writeLocalRoomState(committed.room);
       return committed;
-    } catch {
-      // Local state already succeeded; return it so students are never blocked.
+    } catch (err) {
+      if (err instanceof Error && err.message === 'ROOM_LOCKED') {
+        return { error: `Project room "${normalized}" was locked by your teacher.` };
+      }
+      if (err instanceof Error && err.message === 'ROSTER_ONLY') {
+        return { error: `Project room "${normalized}" is restricted to pre-enrolled students.` };
+      }
+      // Local state already succeeded; return it so demo mode is never blocked.
     }
   }
 

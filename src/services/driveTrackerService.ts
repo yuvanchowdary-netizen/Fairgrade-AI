@@ -516,7 +516,10 @@ export function parsePastedSlideActivity(params: {
 
   const parsedRows: Array<{ name: string; editCount: number; activeDays: number }> = [];
   for (const line of lines) {
-    const match = /^([^:=]+?)(?:\s*\((\d+)\s*days?\))?\s*[:=]\s*(\d+)$/i.exec(line);
+    const match =
+      /^([^:=\-]+?)(?:\s*\((\d+)\s*days?\))?\s*[:=\-]\s*(\d+)(?:\s*(?:edits?|revisions?|changes?|slides?))?$/i.exec(
+        line,
+      );
     if (match) {
       parsedRows.push({
         name: match[1].trim(),

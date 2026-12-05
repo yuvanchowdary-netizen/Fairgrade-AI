@@ -195,11 +195,13 @@ export async function runGenuineProofAudit(params: {
   summary: string;
   proof: ProofAttachment;
 }): Promise<ProofAudit | undefined> {
-  const hasPayload = Boolean(params.proof.fileBase64 && params.proof.fileMimeType);
-  if (!hasPayload) return undefined;
+  const hasAnyFile = Boolean(
+    params.proof.fileBase64 || params.proof.fileName || params.proof.imageName,
+  );
+  if (!hasAnyFile) return undefined;
 
   const apiKey = getEffectiveApiKey();
-  if (!apiKey) {
+  if (!apiKey || !params.proof.fileBase64 || !params.proof.fileMimeType) {
     return buildSimulatedProofAudit(params);
   }
 

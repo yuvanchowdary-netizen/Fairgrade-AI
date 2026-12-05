@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  BookOpen,
   CheckCircle2,
   DoorOpen,
   KeyRound,
   Loader2,
   Scale,
   Settings2,
-  ShieldCheck,
-  Users,
   Zap,
 } from 'lucide-react';
 import {
@@ -120,25 +117,21 @@ export function LoginPage({
             <button
               type="button"
               onClick={onOpenCloudSetup}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800"
+              title="Optional: Connect Firebase or Google OAuth"
             >
-              <Settings2 className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Google Auth &amp; Cloud Setup</span>
-              <span
-                className={`h-2 w-2 rounded-full ${liveAuthReady ? 'bg-emerald-500' : 'bg-amber-400'}`}
-              />
+              <Settings2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Admin Setup</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenApiKeyModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800"
+              title="Optional: Gemini API Key Settings"
             >
-              <KeyRound className="h-3.5 w-3.5 text-slate-600" />
-              <span>Gemini Key</span>
-              <span
-                className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
-              />
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{hasApiKey ? 'AI Connected' : 'AI Key'}</span>
             </button>
           </div>
         </header>
@@ -173,24 +166,33 @@ export function LoginPage({
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <BookOpen className="h-5 w-5 text-indigo-600" />
-                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Google Classroom Sync</h2>
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 text-xs font-extrabold text-indigo-700">
+                  1
+                </span>
+                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Sign In &amp; Pick Role</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Pull active courses, assignments, and attached student Slides or Docs directly.
+                  Choose <strong>Teacher</strong> to manage projects or <strong>Student</strong> to
+                  join your group with a room code.
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Role-Scoped Access</h2>
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 text-xs font-extrabold text-emerald-700">
+                  2
+                </span>
+                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Log Real Progress</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Separate Teacher and Student workspaces keep grading reports and overrides private.
+                  Students post quick updates with voice or files; AI checks that proof matches their
+                  role.
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-                <Users className="h-5 w-5 text-sky-600" />
-                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Room Code Lobbies</h2>
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-50 text-xs font-extrabold text-sky-700">
+                  3
+                </span>
+                <h2 className="mt-2.5 text-sm font-bold text-slate-900">Fair Individual Grades</h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Students join with a short code, select their project role, and check in with proof.
+                  Teachers see who did what across check-ins &amp; Google Slides, then export grades
+                  in one click.
                 </p>
               </div>
             </div>
@@ -249,29 +251,19 @@ export function LoginPage({
                   <p className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-emerald-700">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>
-                      Live Google OAuth active (
-                      {firebaseReady ? 'Firebase Auth + Firestore' : 'Google Identity Services'})
+                      Google Sign-In ready (
+                      {firebaseReady ? 'Cloud Sync Active' : 'Google Account'})
                     </span>
                   </p>
                 ) : (
                   <p className="text-center text-[11px] text-slate-500">
-                    No OAuth keys configured on this browser yet — clicking above opens instant demo
-                    mode, or{' '}
-                    <button
-                      type="button"
-                      onClick={onOpenCloudSetup}
-                      className="font-semibold text-indigo-700 underline underline-offset-2 hover:text-indigo-800"
-                    >
-                      connect Firebase / Google OAuth
-                    </button>
-                    .
+                    Try it right away with one click above, or enter your name below.
                   </p>
                 )}
 
                 {!firebaseReady && gisReady && (
                   <p className="text-center text-[11px] text-slate-500">
-                    Google Sign-In, Classroom, Drive &amp; Slides live. Add Firebase in Setup for
-                    multi-device room sync.
+                    Google Sign-In, Classroom &amp; Slides connected.
                   </p>
                 )}
               </div>

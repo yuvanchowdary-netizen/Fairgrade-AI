@@ -273,40 +273,7 @@ export function Header({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenCloudSetupModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-              title="Google OAuth & Firebase Setup"
-            >
-              <Cloud className="h-3.5 w-3.5 text-sky-600" />
-              <span className="hidden xl:inline">Cloud Setup</span>
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  syncMode === 'firestore'
-                    ? 'bg-emerald-500'
-                    : isLiveAuth
-                      ? 'bg-sky-500'
-                      : 'bg-amber-400'
-                }`}
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenApiKeyModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-              title="Configure Gemini API Key"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-slate-600" />
-              <span className="hidden xl:inline">API Key</span>
-              <span
-                className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
-                aria-label={hasApiKey ? 'API key configured' : 'Simulated mode active'}
-              />
-            </button>
-
-            {/* Signed-In User Menu */}
+            {/* Signed-In User Menu (Developer settings tucked cleanly inside) */}
             <div ref={profileMenuRef} className="relative">
               <button
                 type="button"
@@ -391,6 +358,52 @@ export function Header({
                     </>
                   )}
 
+                  <div className="my-1 border-t border-slate-100 pt-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        onOpenCloudSetupModal();
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Cloud className="h-3.5 w-3.5 text-sky-600" />
+                        <span>Google &amp; Cloud Setup</span>
+                      </span>
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          syncMode === 'firestore'
+                            ? 'bg-emerald-500'
+                            : isLiveAuth
+                              ? 'bg-sky-500'
+                              : 'bg-slate-300'
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        onOpenApiKeyModal();
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <KeyRound className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Gemini AI Key</span>
+                      </span>
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          hasApiKey ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     role="menuitem"
@@ -401,7 +414,7 @@ export function Header({
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign Out to Login Screen</span>
+                    <span>Sign Out</span>
                   </button>
                 </div>
               )}
@@ -469,9 +482,7 @@ export function Header({
                   syncMode === 'firestore' ? 'bg-emerald-500' : 'bg-sky-500'
                 }`}
               />
-              {syncMode === 'firestore'
-                ? `Cloud Firestore (${activeRoomCode})`
-                : `Multi-Tab Sync (${activeRoomCode})`}
+              {syncMode === 'firestore' ? 'Synced to cloud' : 'Saved on this device'}
             </span>
           </div>
         )}

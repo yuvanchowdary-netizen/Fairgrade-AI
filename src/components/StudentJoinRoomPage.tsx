@@ -141,9 +141,21 @@ export function StudentJoinRoomPage({
                 required
                 value={roomCodeInput}
                 onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                placeholder="e.g. ROOM-101 or SOLA-7K"
+                placeholder="e.g. ROOM-101"
                 className="mt-1.5 w-full rounded-xl border-2 border-slate-300 px-4 py-3 font-mono text-base font-bold tracking-widest text-slate-900 uppercase placeholder:font-sans placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:normal-case placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none"
               />
+              {roomCodeInput.trim().toUpperCase() !== 'ROOM-101' && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+                  <span>Don&apos;t have a code from your teacher yet?</span>
+                  <button
+                    type="button"
+                    onClick={() => setRoomCodeInput('ROOM-101')}
+                    className="font-bold text-indigo-700 underline underline-offset-2 hover:text-indigo-900"
+                  >
+                    Use sample room ROOM-101
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>

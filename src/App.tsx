@@ -645,6 +645,19 @@ export function App() {
     syncRoomParamInUrl(null);
   };
 
+  const autoGenerateReportIfReady = (room: RoomState) => {
+    if (room.students.length === 0 || room.checkIns.length === 0) return;
+    setIsGeneratingReport(true);
+    void generateGradingReport({
+      projectName: room.projectName,
+      students: room.students,
+      checkIns: room.checkIns,
+      slideActivity: room.slideActivity,
+    })
+      .then((res) => setReport(res))
+      .finally(() => setIsGeneratingReport(false));
+  };
+
   const handleOpenRoomAsTeacher = async (roomCode: string) => {
     const found = await findRoomByCode(roomCode);
     if (!found) {
@@ -656,6 +669,7 @@ export function App() {
     setTeacherTab('report');
     setReport(null);
     syncRoomParamInUrl(found.roomCode);
+    autoGenerateReportIfReady(found);
   };
 
   const handleLoadSampleRoom = async () => {
@@ -671,8 +685,9 @@ export function App() {
     setTeacherTab('report');
     setReport(null);
     syncRoomParamInUrl(sample.roomCode);
-    showToast('Loaded sample project room ROOM-101 (Renewable Energy Model).');
+    showToast('Opened sample class ROOM-101 (Renewable Energy Model).');
     void publishRoomState(sample);
+    autoGenerateReportIfReady(sample);
   };
 
   const handleCreateRoom = async (params: {
@@ -1123,6 +1138,7 @@ export function App() {
                   slideActivity={roomState.slideActivity}
                   oauthToken={oauthToken}
                   students={roomState.students}
+                  defaultCollapsed
                   onChangeDocUrl={handleChangeDocUrl}
                   onUpdateSlideActivity={handleUpdateSlideActivity}
                 />
@@ -1193,6 +1209,7 @@ export function App() {
                 slideActivity={roomState.slideActivity}
                 oauthToken={oauthToken}
                 students={roomState.students}
+                defaultCollapsed
                 onChangeDocUrl={handleChangeDocUrl}
                 onUpdateSlideActivity={handleUpdateSlideActivity}
               />

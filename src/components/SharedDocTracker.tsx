@@ -24,6 +24,7 @@ interface SharedDocTrackerProps {
   slideActivity: SlideActivitySummary | null;
   oauthToken: string;
   students: Student[];
+  defaultCollapsed?: boolean;
   onChangeDocUrl: (url: string) => void;
   onUpdateSlideActivity: (summary: SlideActivitySummary | null) => void;
 }
@@ -42,6 +43,7 @@ export function SharedDocTracker({
   slideActivity,
   oauthToken,
   students,
+  defaultCollapsed = false,
   onChangeDocUrl,
   onUpdateSlideActivity,
 }: SharedDocTrackerProps) {
@@ -49,7 +51,7 @@ export function SharedDocTracker({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteInput, setPasteInput] = useState('');
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
 
   const parsedDoc = useMemo(() => extractGoogleFileId(sharedDocUrl), [sharedDocUrl]);
 
@@ -122,7 +124,9 @@ export function SharedDocTracker({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Track per-student revision percentages and feed real edit history into the Teacher Grading Report
+              {slideActivity
+                ? `${slideActivity.totalRevisions} edits tracked across ${slideActivity.contributors.length} teammates`
+                : 'Optional: link your group Google Slides or Doc to track edit history'}
             </p>
           </div>
         </div>
@@ -133,7 +137,7 @@ export function SharedDocTracker({
           className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700"
           aria-expanded={!isCollapsed}
         >
-          <span>{isCollapsed ? 'Expand' : 'Collapse'}</span>
+          <span>{isCollapsed ? 'Manage Slides' : 'Hide'}</span>
           {isCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
         </button>
       </div>

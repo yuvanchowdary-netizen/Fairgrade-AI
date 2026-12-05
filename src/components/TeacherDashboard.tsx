@@ -140,28 +140,20 @@ export function TeacherDashboard({
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-3">
-            <p className="text-[11px] font-semibold text-slate-500">Room Sync Engine</p>
+            <p className="text-[11px] font-semibold text-slate-500">Save Status</p>
             <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
               <span
                 className={`h-2 w-2 rounded-full ${
                   syncMode === 'firestore' ? 'bg-emerald-500' : 'bg-sky-500'
                 }`}
               />
-              {syncMode === 'firestore' ? 'Cloud Firestore Live' : 'Local Multi-Tab'}
+              {syncMode === 'firestore' ? 'Synced to Cloud' : 'Ready on This Device'}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Google Classroom Connector */}
-      <GoogleClassroomPanel
-        oauthToken={oauthToken}
-        onOAuthTokenUpdated={onOAuthTokenUpdated}
-        onOpenCloudSetup={onOpenCloudSetup}
-        onImportAssignmentToRoom={onImportClassroomAssignment}
-      />
-
-      {/* Create New Room + Active Rooms Grid */}
+      {/* Active Project Rooms & Quick Create (Most Important Action First!) */}
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Create Room Form */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
@@ -361,6 +353,13 @@ export function TeacherDashboard({
           </div>
         </section>
       </div>
+      {/* Google Classroom Connector */}
+      <GoogleClassroomPanel
+        oauthToken={oauthToken}
+        onOAuthTokenUpdated={onOAuthTokenUpdated}
+        onOpenCloudSetup={onOpenCloudSetup}
+        onImportAssignmentToRoom={onImportClassroomAssignment}
+      />
     </div>
   );
 }

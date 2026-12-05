@@ -67,6 +67,9 @@ interface StudentCheckInViewProps {
   students: Student[];
   checkIns: CheckIn[];
   currentUser: AuthUser | null;
+  lockedStudentId?: string;
+  readOnlyFeed?: boolean;
+  onUpdateStudentRole?: (studentId: string, role: StudentRole) => void;
   onAddStudent: (name: string, role: StudentRole) => Student;
   onAddCheckIn: (checkIn: Omit<CheckIn, 'id' | 'timestamp'>) => void;
 }
@@ -116,6 +119,9 @@ export function StudentCheckInView({
   students,
   checkIns,
   currentUser,
+  lockedStudentId,
+  readOnlyFeed = false,
+  onUpdateStudentRole,
   onAddStudent,
   onAddCheckIn,
 }: StudentCheckInViewProps) {
@@ -161,21 +167,28 @@ export function StudentCheckInView({
   }, []);
 
   useEffect(() => {
+    if (lockedStudentId) {
+      setSelectedStudentId(lockedStudentId);
+      return;
+    }
     if (!currentUser) return;
     const match = students.find(
       (s) =>
+        (s.uid && s.uid === currentUser.uid) ||
         (s.email && s.email.toLowerCase() === currentUser.email.toLowerCase()) ||
         currentUser.displayName.toLowerCase().includes(s.name.toLowerCase()),
     );
     if (match) {
       setSelectedStudentId(match.id);
     }
-  }, [currentUser, students]);
+  }, [currentUser, students, lockedStudentId]);
 
-  const activeStudent = useMemo(
-    () => students.find((s) => s.id === selectedStudentId) ?? students[0] ?? null,
-    [students, selectedStudentId],
-  );
+  const activeStudent = useMemo(() => {
+    if (lockedStudentId) {
+      return students.find((s) => s.id === lockedStudentId) ?? null;
+    }
+    return students.find((s) => s.id === selectedStudentId) ?? students[0] ?? null;
+  }, [students, selectedStudentId, lockedStudentId]);
 
   const wordCount = countWords(summary);
 
@@ -437,32 +450,43 @@ export function StudentCheckInView({
 
   return (
     <div className="space-y-8">
-      {/* Top Grid: Student Selector + Check-In Form */}
+      {/* Top Grid: Student Identity + Check-In Form (Hidden for Teachers in read-only monitor mode) */}
+      {!readOnlyFeed && (
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Column: Student & Role Selector */}
+        {/* Left Column: Identity & Teammates */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                {isPrimary ? '1. Who Are You?' : '1. Student & Role'}
+                {lockedStudentId
+                  ? isPrimary
+                    ? '1. Your Team & Role'
+                    : '1. Signed-In Identity & Team'
+                  : isPrimary
+                    ? '1. Who Are You?'
+                    : '1. Student & Role'}
               </h2>
               <p className="text-xs text-slate-500">
-                {isPrimary
-                  ? 'Tap your name or add a teammate'
-                  : 'Select your profile or add a teammate'}
+                {lockedStudentId
+                  ? 'Check-ins are tied to your verified signed-in account'
+                  : isPrimary
+                    ? 'Tap your name or add a teammate'
+                    : 'Select your profile or add a teammate'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowNewStudentForm((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span>{isPrimary ? 'Add Friend' : 'Add Student'}</span>
-            </button>
+            {!lockedStudentId && (
+              <button
+                type="button"
+                onClick={() => setShowNewStudentForm((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>{isPrimary ? 'Add Friend' : 'Add Student'}</span>
+              </button>
+            )}
           </div>
 
-          {showNewStudentForm && (
+          {!lockedStudentId && showNewStudentForm && (
             <form
               onSubmit={handleCreateStudent}
               className="mt-4 space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5"
@@ -510,11 +534,92 @@ export function StudentCheckInView({
             </form>
           )}
 
+          {lockedStudentId && activeStudent && onUpdateStudentRole && (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold tracking-wide text-emerald-800 uppercase">
+                  Signed in as you
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  {checkInCountByStudent.get(activeStudent.id) ?? 0} check-ins
+                </span>
+              </div>
+              <p className="mt-1 text-sm font-bold text-slate-900">{activeStudent.name}</p>
+              <div className="mt-2 flex items-center gap-2">
+                <label
+                  htmlFor="locked-student-role-select"
+                  className="text-[11px] font-semibold text-slate-600"
+                >
+                  Your Role:
+                </label>
+                <select
+                  id="locked-student-role-select"
+                  value={activeStudent.role}
+                  onChange={(e) =>
+                    onUpdateStudentRole(activeStudent.id, e.target.value as StudentRole)
+                  }
+                  className="flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+                >
+                  {ALL_ROLES.map((role) => (
+                    <option key={role} value={role}>
+                      {role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <div className="mt-4 space-y-2.5">
+            {lockedStudentId && (
+              <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                Team Roster ({students.length})
+              </p>
+            )}
             {students.map((student) => {
               const isSelected = activeStudent?.id === student.id;
               const style = ROLE_STYLES[student.role];
               const count = checkInCountByStudent.get(student.id) ?? 0;
+
+              if (lockedStudentId) {
+                return (
+                  <div
+                    key={student.id}
+                    className={`flex w-full items-center justify-between rounded-xl border p-3 ${
+                      isSelected
+                        ? 'border-emerald-300 bg-emerald-50/40'
+                        : 'border-slate-200 bg-slate-50/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${style.avatarBg}`}
+                      >
+                        {getInitials(student.name)}
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {student.name}
+                          {isSelected && (
+                            <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                              You
+                            </span>
+                          )}
+                        </p>
+                        <span
+                          className={`mt-0.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+                        >
+                          <span className={`h-1.5 w-1.5 rounded-full ${style.dotColor}`} />
+                          {student.role}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="rounded-lg bg-white px-2 py-1 text-xs font-semibold text-slate-600">
+                      {count} {count === 1 ? 'log' : 'logs'}
+                    </span>
+                  </div>
+                );
+              }
 
               return (
                 <button
@@ -938,6 +1043,7 @@ export function StudentCheckInView({
           </form>
         </section>
       </div>
+      )}
 
       {/* Live Team Feed */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">

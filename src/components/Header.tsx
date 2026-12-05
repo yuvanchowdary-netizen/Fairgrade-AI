@@ -1,73 +1,97 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  CheckSquare,
+  ArrowLeft,
+  Check,
   ChevronDown,
   ClipboardCheck,
   Cloud,
-  Database,
+  Copy,
   DoorOpen,
   GraduationCap,
   KeyRound,
-  LogIn,
   LogOut,
+  MessageSquareText,
+  RefreshCw,
   Scale,
   Smile,
-  UserCheck,
+  Users,
 } from 'lucide-react';
-import { SIMULATED_GOOGLE_PROFILES } from '../services/roomSyncService';
-import type { ActiveTab, AgeMode, AuthUser } from '../types';
+import type { AccountRole, AgeMode, AuthUser, TeacherRoomTab } from '../types';
 import { getInitials } from '../utils/roleStyles';
 
 interface HeaderProps {
-  activeTab: ActiveTab;
-  onTabChange: (tab: ActiveTab) => void;
+  currentUser: AuthUser;
+  accountRole: AccountRole;
+  activeRoomCode: string | null;
+  projectName?: string;
+  teacherTab: TeacherRoomTab;
+  onChangeTeacherTab: (tab: TeacherRoomTab) => void;
   ageMode: AgeMode;
   onChangeAgeMode: (mode: AgeMode) => void;
-  onLoadSampleClass: () => void;
+  onExitRoom: () => void;
   onOpenApiKeyModal: () => void;
   onOpenCloudSetupModal: () => void;
   hasApiKey: boolean;
-  isFirebaseActive: boolean;
+  isLiveAuth: boolean;
   syncMode: 'firestore' | 'local';
-  roomCode: string;
-  onChangeRoomCode: (code: string) => void;
-  currentUser: AuthUser | null;
-  onGoogleSignIn: () => void;
-  onSelectSimulatedUser: (user: AuthUser) => void;
+  onSwitchRole: () => void;
   onSignOut: () => void;
-  projectName: string;
 }
 
 export function Header({
-  activeTab,
-  onTabChange,
+  currentUser,
+  accountRole,
+  activeRoomCode,
+  projectName,
+  teacherTab,
+  onChangeTeacherTab,
   ageMode,
   onChangeAgeMode,
-  onLoadSampleClass,
+  onExitRoom,
   onOpenApiKeyModal,
   onOpenCloudSetupModal,
   hasApiKey,
-  isFirebaseActive,
+  isLiveAuth,
   syncMode,
-  roomCode,
-  onChangeRoomCode,
-  currentUser,
-  onGoogleSignIn,
-  onSelectSimulatedUser,
+  onSwitchRole,
   onSignOut,
-  projectName,
 }: HeaderProps) {
-  const [roomInput, setRoomInput] = useState(roomCode);
-  const [showSimMenu, setShowSimMenu] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setRoomInput(roomCode);
-  }, [roomCode]);
+    if (!showProfileMenu) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setShowProfileMenu(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowProfileMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showProfileMenu]);
 
-  const handleRoomSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!roomInput.trim()) return;
-    onChangeRoomCode(roomInput);
+  const isTeacher = accountRole === 'teacher';
+
+  const handleCopyInvite = async () => {
+    if (!activeRoomCode) return;
+    const url = `${window.location.origin}/?room=${encodeURIComponent(activeRoomCode)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 1800);
+    } catch {
+      // Ignore clipboard failures.
+    }
   };
 
   return (
@@ -75,219 +99,129 @@ export function Header({
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         {/* Top Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 py-3">
-          {/* Brand */}
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-              <Scale className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-                  FairGrade AI
-                </h1>
-                <span className="hidden rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 md:inline-block">
-                  {projectName}
-                </span>
+          {/* Left: Brand + Context */}
+          <div className="flex flex-wrap items-center gap-3">
+            {activeRoomCode && (
+              <button
+                type="button"
+                onClick={onExitRoom}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>{isTeacher ? 'All Rooms' : 'Switch Room'}</span>
+              </button>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+                <Scale className="h-4 w-4" />
               </div>
-              <p className="text-xs text-slate-500">
-                Role-based group progress &amp; equitable grading
-              </p>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+                    FairGrade AI
+                  </h1>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                      isTeacher
+                        ? 'bg-indigo-100 text-indigo-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {isTeacher ? 'Teacher' : 'Student'}
+                  </span>
+                  {activeRoomCode && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                      <DoorOpen className="h-3 w-3 text-indigo-300" />
+                      {activeRoomCode}
+                    </span>
+                  )}
+                </div>
+                <p className="max-w-[260px] truncate text-[11px] text-slate-500 sm:max-w-sm">
+                  {activeRoomCode && projectName
+                    ? projectName
+                    : isTeacher
+                      ? 'Google Classroom & Project Rooms'
+                      : 'Join your group project room'}
+                </p>
+              </div>
             </div>
           </div>
 
           {/* Right Action Bar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Primary vs Secondary Mode Toggle */}
-            <div
-              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5"
-              role="group"
-              aria-label="Grade level mode"
-            >
+            {/* Quick Invite Copy when Teacher is inside a room */}
+            {isTeacher && activeRoomCode && (
               <button
                 type="button"
-                onClick={() => onChangeAgeMode('primary')}
-                aria-pressed={ageMode === 'primary'}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                  ageMode === 'primary'
-                    ? 'bg-white text-indigo-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Primary Mode (Ages 7–12)"
+                onClick={() => void handleCopyInvite()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
               >
-                <Smile className="h-3.5 w-3.5" />
-                <span>Primary (7–12)</span>
+                {copiedInvite ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span className="text-emerald-700">Invite Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Copy Student Link</span>
+                  </>
+                )}
               </button>
-              <button
-                type="button"
-                onClick={() => onChangeAgeMode('secondary')}
-                aria-pressed={ageMode === 'secondary'}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                  ageMode === 'secondary'
-                    ? 'bg-white text-indigo-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                title="Secondary Mode (Ages 13–17)"
+            )}
+
+            {/* Primary vs Secondary Mode Toggle (for student UX) */}
+            {!isTeacher && (
+              <div
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+                role="group"
+                aria-label="Grade level mode"
               >
-                <GraduationCap className="h-3.5 w-3.5" />
-                <span>Secondary (13–17)</span>
-              </button>
-            </div>
-
-            {/* Project Room Code Switcher */}
-            <form
-              onSubmit={handleRoomSubmit}
-              className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
-              title={
-                syncMode === 'firestore'
-                  ? 'Synced via Cloud Firestore'
-                  : 'Synced across browser tabs via BroadcastChannel + localStorage'
-              }
-            >
-              <span className="flex items-center gap-1 pl-2 text-[11px] font-semibold text-slate-500">
-                <DoorOpen className="h-3.5 w-3.5 text-indigo-600" />
-                <span className="hidden sm:inline">Room</span>
-              </span>
-              <input
-                type="text"
-                value={roomInput}
-                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
-                aria-label="Project Room Code"
-                className="w-20 bg-transparent px-1.5 py-1 text-xs font-bold tracking-wide text-slate-900 uppercase focus:outline-none sm:w-24"
-              />
-              <button
-                type="submit"
-                className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50"
-              >
-                Join
-              </button>
-            </form>
-
-            {/* Google Sign-In / Profile Switcher */}
-            <div className="relative">
-              {currentUser ? (
-                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                  {currentUser.photoURL ? (
-                    <img
-                      src={currentUser.photoURL}
-                      alt={currentUser.displayName}
-                      className="h-5 w-5 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
-                      {getInitials(currentUser.displayName)}
-                    </span>
-                  )}
-                  <div className="hidden text-left leading-tight sm:block">
-                    <p className="max-w-[115px] truncate text-xs font-semibold text-slate-800">
-                      {currentUser.displayName}
-                    </p>
-                    <p className="max-w-[115px] truncate text-[10px] text-slate-600">
-                      {currentUser.isSimulated ? 'Simulated Google' : currentUser.email}
-                    </p>
-                  </div>
-
-                  {!isFirebaseActive && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSimMenu((prev) => !prev)}
-                      aria-expanded={showSimMenu}
-                      aria-haspopup="menu"
-                      className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-                      title="Switch simulated Google account"
-                      aria-label="Switch simulated Google account"
-                    >
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={onSignOut}
-                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    title="Sign out"
-                    aria-label="Sign out"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (isFirebaseActive) {
-                      onGoogleSignIn();
-                    } else {
-                      setShowSimMenu((prev) => !prev);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-50/40"
+                  onClick={() => onChangeAgeMode('primary')}
+                  aria-pressed={ageMode === 'primary'}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    ageMode === 'primary'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <LogIn className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>Sign in with Google</span>
-                  {!isFirebaseActive && <ChevronDown className="h-3 w-3 text-slate-400" />}
+                  <Smile className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Primary (7–12)</span>
                 </button>
-              )}
-
-              {showSimMenu && !isFirebaseActive && (
-                <div
-                  role="menu"
-                  aria-label="Simulated Google accounts"
-                  className="absolute right-0 z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                <button
+                  type="button"
+                  onClick={() => onChangeAgeMode('secondary')}
+                  aria-pressed={ageMode === 'secondary'}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    ageMode === 'secondary'
+                      ? 'bg-white text-indigo-700 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  <div className="px-2 py-1 text-[11px] font-bold tracking-wide text-slate-600 uppercase">
-                    Simulated Google Accounts
-                  </div>
-                  <div className="mt-1 space-y-0.5">
-                    {SIMULATED_GOOGLE_PROFILES.map((profile) => {
-                      const active = currentUser?.uid === profile.uid;
-                      return (
-                        <button
-                          key={profile.uid}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onSelectSimulatedUser(profile);
-                            setShowSimMenu(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                            active
-                              ? 'bg-indigo-50 font-semibold text-indigo-700'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div>
-                            <p className="font-semibold">{profile.displayName}</p>
-                            <p className="text-[11px] text-slate-500">{profile.email}</p>
-                          </div>
-                          {active && <UserCheck className="h-3.5 w-3.5 text-indigo-600" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={onLoadSampleClass}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              <Database className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Load Sample Class</span>
-            </button>
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Secondary (13–17)</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
               onClick={onOpenCloudSetupModal}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-              title="Configure Firebase Cloud Sync"
+              title="Google OAuth & Firebase Setup"
             >
               <Cloud className="h-3.5 w-3.5 text-sky-600" />
-              <span className="hidden sm:inline">Cloud Setup</span>
+              <span className="hidden md:inline">Cloud Setup</span>
               <span
                 className={`h-2 w-2 rounded-full ${
-                  syncMode === 'firestore' ? 'bg-emerald-500' : 'bg-sky-400'
+                  syncMode === 'firestore'
+                    ? 'bg-emerald-500'
+                    : isLiveAuth
+                      ? 'bg-sky-500'
+                      : 'bg-amber-400'
                 }`}
               />
             </button>
@@ -299,66 +233,161 @@ export function Header({
               title="Configure Gemini API Key"
             >
               <KeyRound className="h-3.5 w-3.5 text-slate-600" />
-              <span>API Key</span>
+              <span className="hidden sm:inline">API Key</span>
               <span
-                className={`h-2 w-2 rounded-full ${
-                  hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'
-                }`}
+                className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
                 aria-label={hasApiKey ? 'API key configured' : 'Simulated mode active'}
               />
             </button>
+
+            {/* Signed-In User Menu */}
+            <div ref={profileMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowProfileMenu((prev) => !prev)}
+                aria-expanded={showProfileMenu}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 transition hover:border-indigo-300 hover:bg-slate-50"
+              >
+                {currentUser.photoURL ? (
+                  <img
+                    src={currentUser.photoURL}
+                    alt={currentUser.displayName}
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                    {getInitials(currentUser.displayName)}
+                  </span>
+                )}
+                <div className="hidden text-left leading-tight sm:block">
+                  <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
+                    {currentUser.displayName}
+                  </p>
+                  <p className="max-w-[120px] truncate text-[10px] text-slate-500">
+                    {currentUser.isSimulated ? 'Demo Account' : currentUser.email}
+                  </p>
+                </div>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              </button>
+
+              {showProfileMenu && (
+                <div
+                  role="menu"
+                  aria-label="Account actions"
+                  className="absolute right-0 z-40 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+                >
+                  <div className="border-b border-slate-100 px-2.5 py-2">
+                    <p className="truncate text-xs font-bold text-slate-900">
+                      {currentUser.displayName}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">{currentUser.email}</p>
+                    <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {currentUser.provider === 'firebase-google'
+                        ? 'Google Account (Firebase)'
+                        : currentUser.provider === 'google-gis'
+                          ? 'Google Account (OAuth)'
+                          : 'Hackathon Demo Account'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      onSwitchRole();
+                    }}
+                    className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>Switch Role (Teacher / Student)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      onSignOut();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Navigation Tabs + Sync Status */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <nav
-            className="-mb-px flex gap-2 overflow-x-auto sm:gap-4"
-            role="tablist"
-            aria-label="Primary Views"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'checkin'}
-              onClick={() => onTabChange('checkin')}
-              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition ${
-                activeTab === 'checkin'
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-800'
-              }`}
+        {/* Teacher Room Tabs (strictly hidden for Students) */}
+        {isTeacher && activeRoomCode && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <nav
+              className="-mb-px flex gap-2 overflow-x-auto sm:gap-4"
+              role="tablist"
+              aria-label="Teacher Room Views"
             >
-              <CheckSquare className="h-4 w-4" />
-              <span>Student Check-In</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={teacherTab === 'report'}
+                onClick={() => onChangeTeacherTab('report')}
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition ${
+                  teacherTab === 'report'
+                    ? 'border-indigo-600 text-indigo-600'
+                    : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-800'
+                }`}
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                <span>Grading Report</span>
+              </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'report'}
-              onClick={() => onTabChange('report')}
-              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition ${
-                activeTab === 'report'
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-800'
-              }`}
-            >
-              <ClipboardCheck className="h-4 w-4" />
-              <span>Teacher Grading Report</span>
-            </button>
-          </nav>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={teacherTab === 'feed'}
+                onClick={() => onChangeTeacherTab('feed')}
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition ${
+                  teacherTab === 'feed'
+                    ? 'border-indigo-600 text-indigo-600'
+                    : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-800'
+                }`}
+              >
+                <MessageSquareText className="h-4 w-4" />
+                <span>Team Check-Ins &amp; Slides</span>
+              </button>
 
-          <span className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 sm:inline-flex">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                syncMode === 'firestore' ? 'bg-emerald-500' : 'bg-sky-500'
-              }`}
-            />
-            {syncMode === 'firestore'
-              ? `Cloud Firestore (${roomCode})`
-              : `Multi-Tab Sync (${roomCode})`}
-          </span>
-        </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={teacherTab === 'roster'}
+                onClick={() => onChangeTeacherTab('roster')}
+                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition ${
+                  teacherTab === 'roster'
+                    ? 'border-indigo-600 text-indigo-600'
+                    : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-800'
+                }`}
+              >
+                <Users className="h-4 w-4" />
+                <span>Roster &amp; Room Code</span>
+              </button>
+            </nav>
+
+            <span className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-500 sm:inline-flex">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  syncMode === 'firestore' ? 'bg-emerald-500' : 'bg-sky-500'
+                }`}
+              />
+              {syncMode === 'firestore'
+                ? `Cloud Firestore (${activeRoomCode})`
+                : `Multi-Tab Sync (${activeRoomCode})`}
+            </span>
+          </div>
+        )}
       </div>
     </header>
   );

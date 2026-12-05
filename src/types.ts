@@ -16,6 +16,9 @@ export const ALL_ROLES: StudentRole[] = [
 ];
 
 export type AgeMode = 'secondary' | 'primary';
+export type AccountRole = 'teacher' | 'student';
+export type AuthProviderKind = 'firebase-google' | 'google-gis' | 'demo';
+export type TeacherRoomTab = 'report' | 'feed' | 'roster';
 
 export interface RubricWeights {
   roleAlignment: number;
@@ -29,6 +32,8 @@ export interface Student {
   role: StudentRole;
   avatarColor: string;
   email?: string;
+  uid?: string;
+  joinedAt?: string;
 }
 
 export type ProofAuditConfidence = 'High' | 'Medium' | 'Low';
@@ -106,6 +111,60 @@ export interface AuthUser {
   email: string;
   photoURL?: string;
   isSimulated: boolean;
+  provider: AuthProviderKind;
+  accountRole?: AccountRole;
+}
+
+export interface ClassroomCourse {
+  id: string;
+  name: string;
+  section?: string;
+  room?: string;
+  alternateLink?: string;
+  courseState?: string;
+}
+
+export interface ClassroomAssignment {
+  id: string;
+  courseId: string;
+  title: string;
+  description?: string;
+  maxPoints?: number;
+  dueDateLabel?: string;
+  alternateLink?: string;
+}
+
+export interface ClassroomDriveAttachment {
+  id: string;
+  title: string;
+  alternateLink: string;
+  docType: 'Google Slides' | 'Google Doc' | 'Drive File';
+}
+
+export type ClassroomSubmissionState =
+  | 'NEW'
+  | 'CREATED'
+  | 'TURNED_IN'
+  | 'RETURNED'
+  | 'RECLAIMED_BY_STUDENT';
+
+export interface ClassroomSubmission {
+  id: string;
+  userId: string;
+  studentName: string;
+  studentEmail?: string;
+  state: ClassroomSubmissionState;
+  late: boolean;
+  assignedGrade?: number;
+  draftGrade?: number;
+  updateTime?: string;
+  attachments: ClassroomDriveAttachment[];
+}
+
+export interface ClassroomStudentProfile {
+  userId: string;
+  name: string;
+  email?: string;
 }
 
 export interface SlideContributorStat {
@@ -147,11 +206,18 @@ export interface SlideActivitySummary {
 export interface RoomState {
   roomCode: string;
   projectName: string;
+  courseName?: string;
+  classroomCourseId?: string;
+  classroomCourseWorkId?: string;
+  teacherUid?: string;
+  teacherName?: string;
+  teacherEmail?: string;
   students: Student[];
   checkIns: CheckIn[];
   overrides: Record<string, TeacherOverride>;
   sharedDocUrl: string;
   slideActivity: SlideActivitySummary | null;
+  createdAt?: string;
   updatedAt: string;
 }
 

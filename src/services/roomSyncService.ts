@@ -7,15 +7,56 @@ import {
   signOut,
   type Auth,
 } from 'firebase/auth';
-import { doc, getFirestore, onSnapshot, setDoc, type Firestore } from 'firebase/firestore';
-import type { AuthUser, RoomState } from '../types';
+import {
+  collection,
+  doc,
+  getDoc,
+  getFirestore,
+  onSnapshot,
+  runTransaction,
+  setDoc,
+  type Firestore,
+} from 'firebase/firestore';
+import {
+  SAMPLE_PROJECT_NAME,
+  SAMPLE_SLIDES_URL,
+  createSampleCheckIns,
+  createSampleSlideActivity,
+  createSampleStudents,
+} from '../data/sampleClass';
+import type {
+  AccountRole,
+  AuthUser,
+  CheckIn,
+  RoomState,
+  SlideActivitySummary,
+  Student,
+  StudentRole,
+  TeacherOverride,
+} from '../types';
+import { ROLE_STYLES } from '../utils/roleStyles';
+import { CLASSROOM_SCOPES } from './classroomService';
 
 const FIREBASE_CONFIG_STORAGE_KEY = 'fairgrade_firebase_config';
+const GOOGLE_CLIENT_ID_STORAGE_KEY = 'fairgrade_google_client_id';
 const OAUTH_TOKEN_STORAGE_KEY = 'fairgrade_google_oauth_token';
-const SIMULATED_USER_STORAGE_KEY = 'fairgrade_simulated_user';
-const ROOM_CODE_STORAGE_KEY = 'fairgrade_room_code';
+const OAUTH_SCOPES_STORAGE_KEY = 'fairgrade_google_oauth_scopes';
+const AUTH_SESSION_STORAGE_KEY = 'fairgrade_auth_session_v2';
+const ACCOUNT_ROLES_STORAGE_KEY = 'fairgrade_account_roles_v1';
+const ROOM_INDEX_STORAGE_KEY = 'fairgrade_room_index_v1';
+const STUDENT_ROOMS_STORAGE_KEY = 'fairgrade_student_rooms_v1';
 const ROOM_LOCAL_PREFIX = 'fairgrade_room_data_';
-const BROADCAST_CHANNEL_NAME = 'fairgrade_room_sync_v1';
+const BROADCAST_CHANNEL_NAME = 'fairgrade_room_sync_v2';
+const LOCAL_ROOMS_EVENT = 'fairgrade-rooms-updated';
+
+export const BASE_GOOGLE_SCOPES = [
+  'openid',
+  'email',
+  'profile',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.activity.readonly',
+  'https://www.googleapis.com/auth/presentations.readonly',
+] as const;
 
 export interface FirebaseConfigObject {
   apiKey: string;
@@ -26,65 +67,143 @@ export interface FirebaseConfigObject {
   appId?: string;
 }
 
-export const SIMULATED_GOOGLE_PROFILES: AuthUser[] = [
+export const DEMO_GOOGLE_PROFILES: AuthUser[] = [
   {
-    uid: 'sim-maya',
+    uid: 'demo-teacher-rivera',
+    displayName: 'Ms. Elena Rivera',
+    email: 'rivera@school.edu',
+    isSimulated: true,
+    provider: 'demo',
+    accountRole: 'teacher',
+  },
+  {
+    uid: 'demo-maya',
     displayName: 'Maya Lin',
     email: 'maya@school.edu',
     isSimulated: true,
+    provider: 'demo',
+    accountRole: 'student',
   },
   {
-    uid: 'sim-liam',
+    uid: 'demo-liam',
     displayName: 'Liam Chen',
     email: 'liam@school.edu',
     isSimulated: true,
+    provider: 'demo',
+    accountRole: 'student',
   },
   {
-    uid: 'sim-chloe',
+    uid: 'demo-chloe',
     displayName: 'Chloe Park',
     email: 'chloe@school.edu',
     isSimulated: true,
+    provider: 'demo',
+    accountRole: 'student',
   },
   {
-    uid: 'sim-noah',
+    uid: 'demo-noah',
     displayName: 'Noah Patel',
     email: 'noah@school.edu',
     isSimulated: true,
-  },
-  {
-    uid: 'sim-teacher',
-    displayName: 'Ms. Rivera (Teacher)',
-    email: 'rivera@school.edu',
-    isSimulated: true,
+    provider: 'demo',
+    accountRole: 'student',
   },
 ];
+
+interface GisTokenResponse {
+  access_token?: string;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: {
+    prompt?: string;
+    scope?: string;
+    include_granted_scopes?: boolean;
+  }) => void;
+}
+
+interface GoogleIdentityGlobal {
+  accounts?: {
+    oauth2?: {
+      initTokenClient: (config: {
+        client_id: string;
+        scope: string;
+        include_granted_scopes?: boolean;
+        callback: (response: GisTokenResponse) => void;
+        error_callback?: (error: { type?: string; message?: string }) => void;
+      }) => GisTokenClient;
+    };
+  };
+}
 
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
 let cachedConfigKey = '';
+let gisLoaderPromise: Promise<boolean> | null = null;
 
 export function normalizeRoomCode(raw: string): string {
-  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '');
-  return cleaned || 'ROOM-101';
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9-_]/g, '');
 }
 
-export function getSavedRoomCode(): string {
+export function generateRoomCode(projectTitle?: string): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const words = (projectTitle ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+  const prefix = (words[0]?.slice(0, 4) || 'PROJ').replace(/[^A-Z]/g, 'P');
+  let suffix = '';
+  for (let i = 0; i < 3; i++) {
+    suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return `${prefix}-${suffix}`;
+}
+
+export function getEnvGoogleClientId(): string {
+  return (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? '';
+}
+
+export function getStoredGoogleClientId(): string {
   try {
-    return normalizeRoomCode(localStorage.getItem(ROOM_CODE_STORAGE_KEY) ?? 'ROOM-101');
+    return localStorage.getItem(GOOGLE_CLIENT_ID_STORAGE_KEY)?.trim() ?? '';
   } catch {
-    return 'ROOM-101';
+    return '';
   }
 }
 
-export function saveRoomCode(code: string): string {
-  const normalized = normalizeRoomCode(code);
-  try {
-    localStorage.setItem(ROOM_CODE_STORAGE_KEY, normalized);
-  } catch {
-    // ignore storage errors
+export function getEffectiveGoogleClientId(): string {
+  return getStoredGoogleClientId() || getEnvGoogleClientId();
+}
+
+export function getGoogleClientIdSource(): 'localStorage' | 'env' | 'none' {
+  if (getStoredGoogleClientId()) return 'localStorage';
+  if (getEnvGoogleClientId()) return 'env';
+  return 'none';
+}
+
+export function saveGoogleClientId(raw: string): { ok: boolean; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
+    return { ok: true };
   }
-  return normalized;
+  if (!trimmed.endsWith('.apps.googleusercontent.com')) {
+    return {
+      ok: false,
+      error: 'Google OAuth Client ID must end with ".apps.googleusercontent.com".',
+    };
+  }
+  localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, trimmed);
+  return { ok: true };
+}
+
+export function clearGoogleClientId(): void {
+  localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
 }
 
 export function getEnvFirebaseConfigRaw(): string {
@@ -136,7 +255,8 @@ export function saveFirebaseConfigRaw(raw: string): { ok: boolean; error?: strin
   if (!parsed) {
     return {
       ok: false,
-      error: 'Invalid JSON. Provide a Firebase config object containing at least "apiKey" and "projectId".',
+      error:
+        'Invalid JSON. Provide a Firebase config object containing at least "apiKey" and "projectId".',
     };
   }
   localStorage.setItem(FIREBASE_CONFIG_STORAGE_KEY, JSON.stringify(parsed, null, 2));
@@ -185,6 +305,10 @@ export function isFirebaseConfigured(): boolean {
   return parseFirebaseConfig(getEffectiveFirebaseConfigRaw()) !== null;
 }
 
+export function isLiveGoogleAuthAvailable(): boolean {
+  return isFirebaseConfigured() || Boolean(getEffectiveGoogleClientId());
+}
+
 export function getGoogleOAuthToken(): string {
   try {
     return sessionStorage.getItem(OAUTH_TOKEN_STORAGE_KEY)?.trim() ?? '';
@@ -193,93 +317,418 @@ export function getGoogleOAuthToken(): string {
   }
 }
 
-export function saveGoogleOAuthToken(token: string): void {
+export function getGrantedGoogleScopes(): string[] {
   try {
-    if (token) {
-      sessionStorage.setItem(OAUTH_TOKEN_STORAGE_KEY, token);
-    } else {
-      sessionStorage.removeItem(OAUTH_TOKEN_STORAGE_KEY);
-    }
+    const raw = sessionStorage.getItem(OAUTH_SCOPES_STORAGE_KEY);
+    if (!raw) return [];
+    return raw
+      .split(/\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
   } catch {
-    // ignore
+    return [];
   }
 }
 
-export function getSimulatedUser(): AuthUser | null {
+export function hasClassroomScopesGranted(): boolean {
+  const granted = new Set(getGrantedGoogleScopes());
+  return CLASSROOM_SCOPES.every((scope) => granted.has(scope));
+}
+
+export function saveGoogleOAuthToken(token: string, scopes?: string): void {
   try {
-    const raw = localStorage.getItem(SIMULATED_USER_STORAGE_KEY);
+    if (token) {
+      sessionStorage.setItem(OAUTH_TOKEN_STORAGE_KEY, token);
+      if (scopes) {
+        const merged = new Set([
+          ...getGrantedGoogleScopes(),
+          ...scopes.split(/\s+/).filter(Boolean),
+        ]);
+        sessionStorage.setItem(OAUTH_SCOPES_STORAGE_KEY, Array.from(merged).join(' '));
+      }
+    } else {
+      sessionStorage.removeItem(OAUTH_TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(OAUTH_SCOPES_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore restricted sessionStorage contexts.
+  }
+}
+
+function readRoleMap(): Record<string, AccountRole> {
+  try {
+    const raw = localStorage.getItem(ACCOUNT_ROLES_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, AccountRole>;
+  } catch {
+    return {};
+  }
+}
+
+export function getSavedAccountRole(uid: string): AccountRole | null {
+  const role = readRoleMap()[uid];
+  return role === 'teacher' || role === 'student' ? role : null;
+}
+
+export async function loadAccountRole(uid: string): Promise<AccountRole | null> {
+  const localRole = getSavedAccountRole(uid);
+  const clients = getFirebaseClients();
+  if (!clients) return localRole;
+
+  try {
+    const snap = await getDoc(doc(clients.db, 'fairgrade_users', uid));
+    if (snap.exists()) {
+      const data = snap.data() as { accountRole?: AccountRole };
+      if (data.accountRole === 'teacher' || data.accountRole === 'student') {
+        const nextMap = { ...readRoleMap(), [uid]: data.accountRole };
+        localStorage.setItem(ACCOUNT_ROLES_STORAGE_KEY, JSON.stringify(nextMap));
+        return data.accountRole;
+      }
+    }
+  } catch {
+    // Fall back to localStorage role if Firestore rules restrict read.
+  }
+
+  return localRole;
+}
+
+export async function saveAccountRole(user: AuthUser, role: AccountRole): Promise<void> {
+  try {
+    const nextMap = { ...readRoleMap(), [user.uid]: role };
+    localStorage.setItem(ACCOUNT_ROLES_STORAGE_KEY, JSON.stringify(nextMap));
+  } catch {
+    // Ignore storage quota errors.
+  }
+
+  const storedSession = getStoredAuthSession();
+  if (storedSession && storedSession.uid === user.uid) {
+    saveStoredAuthSession({ ...storedSession, accountRole: role });
+  }
+
+  const clients = getFirebaseClients();
+  if (clients && !user.isSimulated) {
+    try {
+      await setDoc(
+        doc(clients.db, 'fairgrade_users', user.uid),
+        stripUndefined({
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email,
+          photoURL: user.photoURL,
+          accountRole: role,
+          updatedAt: new Date().toISOString(),
+        }),
+        { merge: true },
+      );
+    } catch {
+      // Keep local persistence active even if Firestore rules block profile writes.
+    }
+  }
+}
+
+export function getStoredAuthSession(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as AuthUser;
+    const parsed = JSON.parse(raw) as AuthUser;
+    if (!parsed?.uid || !parsed?.displayName) return null;
+    const persistedRole = getSavedAccountRole(parsed.uid);
+    return {
+      ...parsed,
+      accountRole: persistedRole ?? parsed.accountRole,
+    };
   } catch {
     return null;
   }
 }
 
-export function setSimulatedUser(user: AuthUser | null): void {
+export function saveStoredAuthSession(user: AuthUser | null): void {
   try {
     if (user) {
-      localStorage.setItem(SIMULATED_USER_STORAGE_KEY, JSON.stringify(user));
+      localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(user));
     } else {
-      localStorage.removeItem(SIMULATED_USER_STORAGE_KEY);
+      localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     }
   } catch {
-    // ignore
+    // Ignore storage errors.
   }
 }
 
-export async function signInWithGoogleAccount(): Promise<{
+function loadGisScript(): Promise<boolean> {
+  const win = window as Window & { google?: GoogleIdentityGlobal };
+  if (win.google?.accounts?.oauth2) {
+    return Promise.resolve(true);
+  }
+  if (gisLoaderPromise) return gisLoaderPromise;
+
+  gisLoaderPromise = new Promise<boolean>((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => {
+      gisLoaderPromise = null;
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisLoaderPromise;
+}
+
+async function requestGisAccessToken(
+  clientId: string,
+  scopes: readonly string[],
+  prompt: '' | 'consent' | 'select_account',
+): Promise<{ accessToken?: string; scope?: string; error?: string }> {
+  const loaded = await loadGisScript();
+  const win = window as Window & { google?: GoogleIdentityGlobal };
+  const oauth2 = win.google?.accounts?.oauth2;
+
+  if (!loaded || !oauth2) {
+    return {
+      error:
+        'Could not load Google Identity Services (accounts.google.com/gsi/client). Check your network or ad blocker.',
+    };
+  }
+
+  return new Promise((resolve) => {
+    const client = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: scopes.join(' '),
+      include_granted_scopes: true,
+      callback: (response) => {
+        if (response.error || !response.access_token) {
+          resolve({
+            error: response.error_description || response.error || 'Google authorization cancelled.',
+          });
+          return;
+        }
+        resolve({
+          accessToken: response.access_token,
+          scope: response.scope ?? scopes.join(' '),
+        });
+      },
+      error_callback: (err) => {
+        resolve({
+          error:
+            err.type === 'popup_closed'
+              ? 'Google sign-in popup was closed before completing.'
+              : err.message || 'Google sign-in popup failed to open.',
+        });
+      },
+    });
+
+    client.requestAccessToken({
+      prompt,
+      scope: scopes.join(' '),
+      include_granted_scopes: true,
+    });
+  });
+}
+
+async function fetchGoogleUserInfo(accessToken: string): Promise<{
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+} | null> {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      sub?: string;
+      name?: string;
+      email?: string;
+      picture?: string;
+    };
+    if (!data.sub) return null;
+    return {
+      uid: `google-${data.sub}`,
+      displayName: data.name ?? data.email ?? 'Google User',
+      email: data.email ?? '',
+      photoURL: data.picture,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithGoogleAccount(options?: {
+  includeClassroomScopes?: boolean;
+}): Promise<{
   user: AuthUser | null;
+  oauthToken?: string;
+  needsSetup?: boolean;
+  error?: string;
+}> {
+  const scopes: string[] = [
+    ...BASE_GOOGLE_SCOPES,
+    ...(options?.includeClassroomScopes ? [...CLASSROOM_SCOPES] : []),
+  ];
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    try {
+      const provider = new GoogleAuthProvider();
+      for (const scope of scopes) {
+        if (scope !== 'openid' && scope !== 'email' && scope !== 'profile') {
+          provider.addScope(scope);
+        }
+      }
+      provider.setCustomParameters({
+        prompt: options?.includeClassroomScopes ? 'consent' : 'select_account',
+      });
+
+      const result = await signInWithPopup(clients.auth, provider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      const oauthToken = credential?.accessToken ?? '';
+      if (oauthToken) {
+        saveGoogleOAuthToken(oauthToken, scopes.join(' '));
+      }
+
+      const persistedRole = await loadAccountRole(result.user.uid);
+      const user: AuthUser = {
+        uid: result.user.uid,
+        displayName: result.user.displayName ?? result.user.email ?? 'Google User',
+        email: result.user.email ?? '',
+        photoURL: result.user.photoURL ?? undefined,
+        isSimulated: false,
+        provider: 'firebase-google',
+        accountRole: persistedRole ?? undefined,
+      };
+      saveStoredAuthSession(user);
+      return { user, oauthToken };
+    } catch (err) {
+      return {
+        user: null,
+        error: err instanceof Error ? err.message : 'Google Sign-In failed.',
+      };
+    }
+  }
+
+  const googleClientId = getEffectiveGoogleClientId();
+  if (googleClientId) {
+    const tokenResult = await requestGisAccessToken(
+      googleClientId,
+      scopes,
+      options?.includeClassroomScopes ? 'consent' : 'select_account',
+    );
+    if (tokenResult.error || !tokenResult.accessToken) {
+      return { user: null, error: tokenResult.error ?? 'Google OAuth failed.' };
+    }
+
+    const profile = await fetchGoogleUserInfo(tokenResult.accessToken);
+    if (!profile) {
+      return { user: null, error: 'Signed in, but could not load your Google profile.' };
+    }
+
+    saveGoogleOAuthToken(tokenResult.accessToken, tokenResult.scope ?? scopes.join(' '));
+    const persistedRole = getSavedAccountRole(profile.uid);
+    const user: AuthUser = {
+      ...profile,
+      isSimulated: false,
+      provider: 'google-gis',
+      accountRole: persistedRole ?? undefined,
+    };
+    saveStoredAuthSession(user);
+    return { user, oauthToken: tokenResult.accessToken };
+  }
+
+  return {
+    user: null,
+    needsSetup: true,
+    error:
+      'Add a Google OAuth Client ID or Firebase config in Setup to enable live Google popups, or use Quick Hackathon Demo Sign-In below.',
+  };
+}
+
+export async function requestGoogleClassroomAccess(): Promise<{
   oauthToken?: string;
   error?: string;
 }> {
+  const existingToken = getGoogleOAuthToken();
+  if (existingToken && hasClassroomScopesGranted()) {
+    return { oauthToken: existingToken };
+  }
+
   const clients = getFirebaseClients();
-  if (!clients) {
-    // Fallback: pick default simulated user so app never blocks
-    const simUser = getSimulatedUser() ?? SIMULATED_GOOGLE_PROFILES[0];
-    setSimulatedUser(simUser);
-    return { user: simUser };
-  }
-
-  try {
-    const provider = new GoogleAuthProvider();
-    provider.addScope('https://www.googleapis.com/auth/drive.readonly');
-    provider.addScope('https://www.googleapis.com/auth/drive.activity.readonly');
-    provider.addScope('https://www.googleapis.com/auth/presentations.readonly');
-    provider.setCustomParameters({ prompt: 'select_account' });
-
-    const result = await signInWithPopup(clients.auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    const oauthToken = credential?.accessToken ?? '';
-    if (oauthToken) {
-      saveGoogleOAuthToken(oauthToken);
+  if (clients) {
+    const res = await signInWithGoogleAccount({ includeClassroomScopes: true });
+    if (res.error || !res.oauthToken) {
+      return { error: res.error ?? 'Could not authorize Google Classroom access.' };
     }
-
-    const user: AuthUser = {
-      uid: result.user.uid,
-      displayName: result.user.displayName ?? result.user.email ?? 'Google User',
-      email: result.user.email ?? '',
-      photoURL: result.user.photoURL ?? undefined,
-      isSimulated: false,
-    };
-
-    return { user, oauthToken };
-  } catch (err) {
-    return {
-      user: null,
-      error: err instanceof Error ? err.message : 'Google Sign-In failed',
-    };
+    return { oauthToken: res.oauthToken };
   }
+
+  const googleClientId = getEffectiveGoogleClientId();
+  if (googleClientId) {
+    const tokenResult = await requestGisAccessToken(
+      googleClientId,
+      [...BASE_GOOGLE_SCOPES, ...CLASSROOM_SCOPES],
+      'consent',
+    );
+    if (tokenResult.error || !tokenResult.accessToken) {
+      return { error: tokenResult.error ?? 'Google Classroom authorization was cancelled.' };
+    }
+    saveGoogleOAuthToken(tokenResult.accessToken, tokenResult.scope);
+    return { oauthToken: tokenResult.accessToken };
+  }
+
+  return {
+    error:
+      'Configure a Google OAuth Client ID (or Firebase Auth) in Setup to connect live Google Classroom, or use "Load Demo Google Classroom" below.',
+  };
+}
+
+export function signInWithDemoAccount(params: {
+  displayName: string;
+  email: string;
+  presetUid?: string;
+  accountRole?: AccountRole;
+}): AuthUser {
+  const cleanName = params.displayName.trim() || 'Demo User';
+  const cleanEmail =
+    params.email.trim() ||
+    `${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}@school.edu`;
+  const uid =
+    params.presetUid ||
+    `demo-${cleanEmail.toLowerCase().replace(/[^a-z0-9]/g, '-').slice(0, 32)}`;
+
+  const persistedRole = getSavedAccountRole(uid);
+  const user: AuthUser = {
+    uid,
+    displayName: cleanName,
+    email: cleanEmail,
+    isSimulated: true,
+    provider: 'demo',
+    accountRole: params.accountRole ?? persistedRole ?? undefined,
+  };
+  saveStoredAuthSession(user);
+  return user;
 }
 
 export async function signOutAccount(): Promise<void> {
   saveGoogleOAuthToken('');
-  setSimulatedUser(null);
+  saveStoredAuthSession(null);
   const clients = getFirebaseClients();
   if (clients) {
     try {
       await signOut(clients.auth);
     } catch {
-      // ignore
+      // Ignore Firebase sign-out errors.
     }
   }
 }
@@ -287,45 +736,53 @@ export async function signOutAccount(): Promise<void> {
 export function subscribeToAuth(callback: (user: AuthUser | null) => void): () => void {
   const clients = getFirebaseClients();
   if (!clients) {
-    callback(getSimulatedUser());
+    callback(getStoredAuthSession());
     return () => {};
   }
 
   return onAuthStateChanged(clients.auth, (fbUser) => {
     if (fbUser) {
-      callback({
-        uid: fbUser.uid,
-        displayName: fbUser.displayName ?? fbUser.email ?? 'Google User',
-        email: fbUser.email ?? '',
-        photoURL: fbUser.photoURL ?? undefined,
-        isSimulated: false,
+      void loadAccountRole(fbUser.uid).then((role) => {
+        const user: AuthUser = {
+          uid: fbUser.uid,
+          displayName: fbUser.displayName ?? fbUser.email ?? 'Google User',
+          email: fbUser.email ?? '',
+          photoURL: fbUser.photoURL ?? undefined,
+          isSimulated: false,
+          provider: 'firebase-google',
+          accountRole: role ?? undefined,
+        };
+        saveStoredAuthSession(user);
+        callback(user);
       });
     } else {
-      callback(getSimulatedUser());
+      const localSession = getStoredAuthSession();
+      callback(localSession?.provider === 'firebase-google' ? null : localSession);
     }
   });
 }
 
-function getLocalRoomKey(roomCode: string): string {
-  return `${ROOM_LOCAL_PREFIX}${normalizeRoomCode(roomCode)}`;
-}
-
-export function readLocalRoomState(roomCode: string): RoomState | null {
-  try {
-    const raw = localStorage.getItem(getLocalRoomKey(roomCode));
-    if (!raw) return null;
-    return JSON.parse(raw) as RoomState;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Keeps Firestore documents safely under the 1 MiB limit by trimming large raw base64 blobs
- * while preserving `proofAudit`, filenames, links, and compact SVG/thumbnails.
+ * Firestore rejects documents containing `undefined` field values at any nesting depth.
  */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        clean[key] = stripUndefined(val);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+}
+
 function sanitizeForFirestore(room: RoomState): RoomState {
-  return {
+  const trimmed: RoomState = {
     ...room,
     checkIns: room.checkIns.map((ci) => {
       const fileLen = (ci.proof.fileBase64?.length ?? 0) + (ci.proof.fileDataUrl?.length ?? 0);
@@ -344,6 +801,652 @@ function sanitizeForFirestore(room: RoomState): RoomState {
       };
     }),
   };
+  return stripUndefined(trimmed);
+}
+
+function getLocalRoomKey(roomCode: string): string {
+  return `${ROOM_LOCAL_PREFIX}${normalizeRoomCode(roomCode)}`;
+}
+
+function readRoomIndex(): string[] {
+  try {
+    const raw = localStorage.getItem(ROOM_INDEX_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as string[];
+    return Array.isArray(parsed) ? parsed.map(normalizeRoomCode).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function addToRoomIndex(roomCode: string): void {
+  const normalized = normalizeRoomCode(roomCode);
+  if (!normalized) return;
+  try {
+    const existing = readRoomIndex();
+    if (!existing.includes(normalized)) {
+      localStorage.setItem(ROOM_INDEX_STORAGE_KEY, JSON.stringify([normalized, ...existing]));
+    }
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function buildSampleRoomState(roomCode = 'ROOM-101'): RoomState {
+  const students = createSampleStudents();
+  const now = new Date().toISOString();
+  return {
+    roomCode: normalizeRoomCode(roomCode) || 'ROOM-101',
+    projectName: SAMPLE_PROJECT_NAME,
+    courseName: 'Sec 2E Integrated Science',
+    teacherName: 'Ms. Elena Rivera',
+    teacherEmail: 'rivera@school.edu',
+    students,
+    checkIns: createSampleCheckIns(),
+    overrides: {},
+    sharedDocUrl: SAMPLE_SLIDES_URL,
+    slideActivity: createSampleSlideActivity(students),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function readLocalRoomState(roomCode: string): RoomState | null {
+  const normalized = normalizeRoomCode(roomCode);
+  if (!normalized) return null;
+  try {
+    const raw = localStorage.getItem(getLocalRoomKey(normalized));
+    if (!raw) return null;
+    return JSON.parse(raw) as RoomState;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalRoomState(room: RoomState): void {
+  const normalized = normalizeRoomCode(room.roomCode);
+  if (!normalized) return;
+  const payload: RoomState = {
+    ...room,
+    roomCode: normalized,
+    updatedAt: room.updatedAt || new Date().toISOString(),
+  };
+
+  try {
+    localStorage.setItem(getLocalRoomKey(normalized), JSON.stringify(payload));
+    addToRoomIndex(normalized);
+  } catch {
+    // Ignore storage quota errors.
+  }
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+      channel.postMessage({ type: 'room-update', roomCode: normalized, state: payload });
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel errors.
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(LOCAL_ROOMS_EVENT, { detail: { roomCode: normalized } }));
+  }
+}
+
+export function ensureSampleRoomExists(): RoomState {
+  const existing = readLocalRoomState('ROOM-101');
+  if (existing) {
+    addToRoomIndex('ROOM-101');
+    return existing;
+  }
+  const sample = buildSampleRoomState('ROOM-101');
+  writeLocalRoomState(sample);
+  return sample;
+}
+
+export function listLocalRooms(): RoomState[] {
+  ensureSampleRoomExists();
+  const codes = readRoomIndex();
+  const rooms: RoomState[] = [];
+  for (const code of codes) {
+    const state = readLocalRoomState(code);
+    if (state) rooms.push(state);
+  }
+  return rooms.sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+  );
+}
+
+export function subscribeToRoomDirectory(onRooms: (rooms: RoomState[]) => void): () => void {
+  const emitLocal = () => onRooms(listLocalRooms());
+  emitLocal();
+
+  const clients = getFirebaseClients();
+  let unsubFirestore: (() => void) | null = null;
+  if (clients) {
+    unsubFirestore = onSnapshot(
+      collection(clients.db, 'fairgrade_rooms'),
+      (snapshot) => {
+        const merged = new Map<string, RoomState>();
+        for (const localRoom of listLocalRooms()) {
+          merged.set(localRoom.roomCode, localRoom);
+        }
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as RoomState;
+          if (data?.roomCode) {
+            merged.set(normalizeRoomCode(data.roomCode), data);
+            try {
+              localStorage.setItem(getLocalRoomKey(data.roomCode), JSON.stringify(data));
+              addToRoomIndex(data.roomCode);
+            } catch {
+              // Ignore storage quota errors.
+            }
+          }
+        });
+        onRooms(
+          Array.from(merged.values()).sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          ),
+        );
+      },
+      () => {
+        emitLocal();
+      },
+    );
+  }
+
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+    channel.onmessage = () => emitLocal();
+  }
+
+  const onStorage = (event: StorageEvent) => {
+    if (
+      event.key === ROOM_INDEX_STORAGE_KEY ||
+      (event.key && event.key.startsWith(ROOM_LOCAL_PREFIX))
+    ) {
+      emitLocal();
+    }
+  };
+  const onLocalUpdate = () => emitLocal();
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(LOCAL_ROOMS_EVENT, onLocalUpdate);
+
+  return () => {
+    unsubFirestore?.();
+    channel?.close();
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(LOCAL_ROOMS_EVENT, onLocalUpdate);
+  };
+}
+
+export async function findRoomByCode(rawCode: string): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(rawCode);
+  if (!normalized) return null;
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    try {
+      const snap = await getDoc(doc(clients.db, 'fairgrade_rooms', normalized));
+      if (snap.exists()) {
+        const data = snap.data() as RoomState;
+        writeLocalRoomState(data);
+        return data;
+      }
+    } catch {
+      // Fall back to local lookup if Firestore read fails.
+    }
+  }
+
+  const local = readLocalRoomState(normalized);
+  if (local) return local;
+
+  if (normalized === 'ROOM-101') {
+    return ensureSampleRoomExists();
+  }
+
+  return null;
+}
+
+export async function publishRoomState(state: RoomState): Promise<RoomState> {
+  const normalized = normalizeRoomCode(state.roomCode) || generateRoomCode(state.projectName);
+  const payload: RoomState = {
+    ...state,
+    roomCode: normalized,
+    updatedAt: new Date().toISOString(),
+  };
+
+  writeLocalRoomState(payload);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    try {
+      await setDoc(doc(clients.db, 'fairgrade_rooms', normalized), sanitizeForFirestore(payload));
+    } catch {
+      // Keep local sync active if Firestore permissions fail.
+    }
+  }
+  return payload;
+}
+
+export async function createProjectRoom(params: {
+  projectName: string;
+  teacher: AuthUser;
+  roomCode?: string;
+  courseName?: string;
+  classroomCourseId?: string;
+  classroomCourseWorkId?: string;
+  sharedDocUrl?: string;
+  initialStudents?: Student[];
+  initialSlideActivity?: SlideActivitySummary | null;
+}): Promise<RoomState> {
+  const normalizedCode =
+    normalizeRoomCode(params.roomCode ?? '') || generateRoomCode(params.projectName);
+  const now = new Date().toISOString();
+
+  const room: RoomState = {
+    roomCode: normalizedCode,
+    projectName: params.projectName.trim() || 'Untitled Group Project',
+    courseName: params.courseName?.trim() || undefined,
+    classroomCourseId: params.classroomCourseId,
+    classroomCourseWorkId: params.classroomCourseWorkId,
+    teacherUid: params.teacher.uid,
+    teacherName: params.teacher.displayName,
+    teacherEmail: params.teacher.email,
+    students: params.initialStudents ?? [],
+    checkIns: [],
+    overrides: {},
+    sharedDocUrl: params.sharedDocUrl?.trim() ?? '',
+    slideActivity: params.initialSlideActivity ?? null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  return publishRoomState(room);
+}
+
+function readStudentRoomsMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(STUDENT_ROOMS_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, string[]>;
+  } catch {
+    return {};
+  }
+}
+
+export function getStudentJoinedRoomCodes(uid: string): string[] {
+  return readStudentRoomsMap()[uid] ?? [];
+}
+
+export function recordStudentJoinedRoom(uid: string, roomCode: string): void {
+  const normalized = normalizeRoomCode(roomCode);
+  if (!normalized) return;
+  try {
+    const map = readStudentRoomsMap();
+    const current = map[uid] ?? [];
+    const updated = [normalized, ...current.filter((code) => code !== normalized)];
+    localStorage.setItem(STUDENT_ROOMS_STORAGE_KEY, JSON.stringify({ ...map, [uid]: updated }));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+function mergeStudentIntoList(
+  students: Student[],
+  user: AuthUser,
+  role: StudentRole,
+): { students: Student[]; student: Student } {
+  const existingIndex = students.findIndex(
+    (s) =>
+      (s.uid && s.uid === user.uid) ||
+      (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()),
+  );
+
+  if (existingIndex >= 0) {
+    const existing = students[existingIndex];
+    const updated: Student = {
+      ...existing,
+      name: user.displayName || existing.name,
+      email: user.email || existing.email,
+      uid: user.uid,
+      role,
+      avatarColor: ROLE_STYLES[role].avatarBg,
+    };
+    const nextList = [...students];
+    nextList[existingIndex] = updated;
+    return { students: nextList, student: updated };
+  }
+
+  const created: Student = {
+    id: `stu-${user.uid.slice(0, 12)}-${Date.now().toString(36)}`,
+    uid: user.uid,
+    name: user.displayName,
+    email: user.email,
+    role,
+    avatarColor: ROLE_STYLES[role].avatarBg,
+    joinedAt: new Date().toISOString(),
+  };
+
+  return { students: [...students, created], student: created };
+}
+
+export async function joinRoomAsStudent(params: {
+  roomCode: string;
+  user: AuthUser;
+  role: StudentRole;
+}): Promise<{ room?: RoomState; student?: Student; error?: string }> {
+  const normalized = normalizeRoomCode(params.roomCode);
+  if (!normalized) {
+    return { error: 'Enter a valid Room Code from your teacher.' };
+  }
+
+  const existing = await findRoomByCode(normalized);
+  if (!existing) {
+    return {
+      error: `Project room "${normalized}" was not found. Double-check the code with your teacher, or try demo room ROOM-101.`,
+    };
+  }
+
+  const mergedLocal = mergeStudentIntoList(existing.students, params.user, params.role);
+  const nextLocal: RoomState = {
+    ...existing,
+    students: mergedLocal.students,
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+  recordStudentJoinedRoom(params.user.uid, normalized);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : existing;
+        const merged = mergeStudentIntoList(base.students, params.user, params.role);
+        const nextRoom: RoomState = {
+          ...base,
+          students: merged.students,
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return { room: nextRoom, student: merged.student };
+      });
+      writeLocalRoomState(committed.room);
+      return committed;
+    } catch {
+      // Local state already succeeded; return it so students are never blocked.
+    }
+  }
+
+  return { room: nextLocal, student: mergedLocal.student };
+}
+
+export async function appendCheckInToRoom(
+  roomCode: string,
+  checkIn: CheckIn,
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const mergeCheckIns = (list: CheckIn[]): CheckIn[] => {
+    if (list.some((item) => item.id === checkIn.id)) return list;
+    return [...list, checkIn];
+  };
+
+  const nextLocal: RoomState = {
+    ...current,
+    checkIns: mergeCheckIns(current.checkIns),
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom: RoomState = {
+          ...base,
+          checkIns: mergeCheckIns(base.checkIns),
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function updateRoomStudentRole(
+  roomCode: string,
+  studentId: string,
+  role: StudentRole,
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const updateList = (list: Student[]): Student[] =>
+    list.map((s) =>
+      s.id === studentId ? { ...s, role, avatarColor: ROLE_STYLES[role].avatarBg } : s,
+    );
+
+  const nextLocal: RoomState = {
+    ...current,
+    students: updateList(current.students),
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom: RoomState = {
+          ...base,
+          students: updateList(base.students),
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function addManualStudentToRoom(
+  roomCode: string,
+  student: Student,
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const nextLocal: RoomState = {
+    ...current,
+    students: [...current.students, student],
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const exists = base.students.some((s) => s.id === student.id);
+        const nextRoom: RoomState = {
+          ...base,
+          students: exists ? base.students : [...base.students, student],
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function removeStudentFromRoom(
+  roomCode: string,
+  studentId: string,
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const nextLocal: RoomState = {
+    ...current,
+    students: current.students.filter((s) => s.id !== studentId),
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom: RoomState = {
+          ...base,
+          students: base.students.filter((s) => s.id !== studentId),
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function updateRoomTeacherOverride(
+  roomCode: string,
+  studentId: string,
+  override: TeacherOverride | null,
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const applyOverride = (
+    overrides: Record<string, TeacherOverride>,
+  ): Record<string, TeacherOverride> => {
+    const copy = { ...overrides };
+    if (override) {
+      copy[studentId] = override;
+    } else {
+      delete copy[studentId];
+    }
+    return copy;
+  };
+
+  const nextLocal: RoomState = {
+    ...current,
+    overrides: applyOverride(current.overrides),
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom: RoomState = {
+          ...base,
+          overrides: applyOverride(base.overrides),
+          updatedAt: new Date().toISOString(),
+        };
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
+}
+
+export async function updateRoomSharedDoc(
+  roomCode: string,
+  patch: { sharedDocUrl?: string; slideActivity?: SlideActivitySummary | null },
+): Promise<RoomState | null> {
+  const normalized = normalizeRoomCode(roomCode);
+  const current = readLocalRoomState(normalized);
+  if (!current) return null;
+
+  const applyPatch = (base: RoomState): RoomState => ({
+    ...base,
+    sharedDocUrl: patch.sharedDocUrl !== undefined ? patch.sharedDocUrl : base.sharedDocUrl,
+    slideActivity: patch.slideActivity !== undefined ? patch.slideActivity : base.slideActivity,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const nextLocal = applyPatch(current);
+  writeLocalRoomState(nextLocal);
+
+  const clients = getFirebaseClients();
+  if (clients) {
+    const ref = doc(clients.db, 'fairgrade_rooms', normalized);
+    try {
+      const committed = await runTransaction(clients.db, async (tx) => {
+        const snap = await tx.get(ref);
+        const base = snap.exists() ? (snap.data() as RoomState) : current;
+        const nextRoom = applyPatch(base);
+        tx.set(ref, sanitizeForFirestore(nextRoom));
+        return nextRoom;
+      });
+      writeLocalRoomState(committed);
+      return committed;
+    } catch {
+      return nextLocal;
+    }
+  }
+
+  return nextLocal;
 }
 
 export function subscribeToRoom(
@@ -352,6 +1455,8 @@ export function subscribeToRoom(
   onSyncMode: (mode: 'firestore' | 'local') => void,
 ): () => void {
   const normalized = normalizeRoomCode(roomCode);
+  if (!normalized) return () => {};
+
   const clients = getFirebaseClients();
 
   if (clients) {
@@ -364,14 +1469,14 @@ export function subscribeToRoom(
           const data = snap.data() as RoomState;
           try {
             localStorage.setItem(getLocalRoomKey(normalized), JSON.stringify(data));
+            addToRoomIndex(normalized);
           } catch {
-            // ignore quota errors
+            // Ignore quota errors.
           }
           onUpdate(data);
         }
       },
       () => {
-        // Fallback silently to local if Firestore rules reject unauthenticated reads
         onSyncMode('local');
       },
     );
@@ -383,7 +1488,7 @@ export function subscribeToRoom(
   let channel: BroadcastChannel | null = null;
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-    channel.onmessage = (event: MessageEvent<{ roomCode: string; state: RoomState }>) => {
+    channel.onmessage = (event: MessageEvent<{ roomCode?: string; state?: RoomState }>) => {
       if (event.data?.roomCode === normalized && event.data.state) {
         onUpdate(event.data.state);
       }
@@ -395,7 +1500,7 @@ export function subscribeToRoom(
       try {
         onUpdate(JSON.parse(event.newValue) as RoomState);
       } catch {
-        // ignore parse errors
+        // Ignore parse errors.
       }
     }
   };
@@ -405,39 +1510,4 @@ export function subscribeToRoom(
     channel?.close();
     window.removeEventListener('storage', handleStorage);
   };
-}
-
-export async function publishRoomState(state: RoomState): Promise<void> {
-  const normalized = normalizeRoomCode(state.roomCode);
-  const payload: RoomState = {
-    ...state,
-    roomCode: normalized,
-    updatedAt: new Date().toISOString(),
-  };
-
-  try {
-    localStorage.setItem(getLocalRoomKey(normalized), JSON.stringify(payload));
-  } catch {
-    // ignore storage quota errors
-  }
-
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-      channel.postMessage({ roomCode: normalized, state: payload });
-      channel.close();
-    } catch {
-      // ignore
-    }
-  }
-
-  const clients = getFirebaseClients();
-  if (clients) {
-    try {
-      const ref = doc(clients.db, 'fairgrade_rooms', normalized);
-      await setDoc(ref, sanitizeForFirestore(payload));
-    } catch {
-      // Keep local sync active even if Firestore permissions fail
-    }
-  }
 }

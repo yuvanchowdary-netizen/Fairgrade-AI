@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/fairgrade_users/$(request.auth.uid)).data.accountRole;
+    }
+
+    function isTeacher() {
+      return isSignedIn() && userRole() == 'teacher';
+    }
+
+    match /fairgrade_users/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /fairgrade_rooms/{roomCode} {
+      allow read: if isSignedIn();
+      allow create: if isTeacher();
+      allow delete: if isTeacher() && resource.data.teacherUid == request.auth.uid;
+
+      // Teachers can update any field; students cannot modify teacher overrides or room ownership.
+      allow update: if isTeacher() || (
+        isSignedIn() &&
+        request.resource.data.overrides == resource.data.overrides &&
+        request.resource.data.teacherUid == resource.data.teacherUid
+      );
+    }
+  }
+}

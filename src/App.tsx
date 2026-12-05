@@ -16,7 +16,12 @@ import {
   buildSimulatedSlideActivity,
   fetchGoogleSlideEditHistory,
 } from './services/driveTrackerService';
-import { generateGradingReport, getEffectiveApiKey } from './services/geminiService';
+import {
+  checkServerGeminiProxy,
+  generateGradingReport,
+  getEffectiveApiKey,
+  isServerGeminiProxyActive,
+} from './services/geminiService';
 import {
   hydratePresenterModeFromUrl,
   isLocalhostDevice,
@@ -201,8 +206,14 @@ export function App() {
   }, [isPresenterDevice]);
 
   useEffect(() => {
-    setHasApiKey(Boolean(getEffectiveApiKey()));
+    setHasApiKey(Boolean(getEffectiveApiKey()) || isServerGeminiProxyActive());
   }, [isApiKeyModalOpen]);
+
+  useEffect(() => {
+    void checkServerGeminiProxy().then((active) => {
+      if (active) setHasApiKey(true);
+    });
+  }, []);
 
   useEffect(() => {
     return subscribeToAuth((user) => {

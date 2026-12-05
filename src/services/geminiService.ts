@@ -16,6 +16,30 @@ import { countWords } from '../utils/roleStyles';
 
 export const GEMINI_MODEL = 'gemini-4-hydrogen';
 const STORAGE_KEY = 'fairgrade_gemini_api_key';
+const SERVER_PROXY_ENDPOINT = '/api/gemini';
+
+let serverProxyConfiguredCache: boolean | null = null;
+
+export async function checkServerGeminiProxy(): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
+  try {
+    const res = await fetch(SERVER_PROXY_ENDPOINT, { method: 'GET' });
+    if (!res.ok) {
+      serverProxyConfiguredCache = false;
+      return false;
+    }
+    const data = (await res.json()) as { serverKeyConfigured?: boolean };
+    serverProxyConfiguredCache = Boolean(data.serverKeyConfigured);
+    return serverProxyConfiguredCache;
+  } catch {
+    serverProxyConfiguredCache = false;
+    return false;
+  }
+}
+
+export function isServerGeminiProxyActive(): boolean {
+  return serverProxyConfiguredCache === true;
+}
 
 export function getStoredApiKey(): string {
   try {
@@ -33,10 +57,58 @@ export function getEffectiveApiKey(): string {
   return getStoredApiKey() || getEnvApiKey();
 }
 
-export function getApiKeySource(): 'localStorage' | 'env' | 'none' {
+export function getApiKeySource(): 'localStorage' | 'server' | 'env' | 'none' {
   if (getStoredApiKey()) return 'localStorage';
+  if (serverProxyConfiguredCache === true) return 'server';
   if (getEnvApiKey()) return 'env';
   return 'none';
+}
+
+async function invokeGeminiModel(params: {
+  contents: unknown;
+  config?: Record<string, unknown>;
+}): Promise<string | null> {
+  const storedKey = getStoredApiKey();
+  if (storedKey) {
+    const ai = new GoogleGenAI({ apiKey: storedKey });
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+      config: params.config as Parameters<typeof ai.models.generateContent>[0]['config'],
+    });
+    return response.text?.trim() ?? null;
+  }
+
+  if (serverProxyConfiguredCache !== false && typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch(SERVER_PROXY_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: params.contents, config: params.config }),
+      });
+      if (res.ok) {
+        serverProxyConfiguredCache = true;
+        const data = (await res.json()) as { text?: string };
+        return data.text?.trim() ?? null;
+      }
+      if (res.status === 404 || res.status === 503) {
+        serverProxyConfiguredCache = false;
+      }
+    } catch {
+      serverProxyConfiguredCache = false;
+    }
+  }
+
+  const envKey = getEnvApiKey();
+  if (!envKey) return null;
+
+  const ai = new GoogleGenAI({ apiKey: envKey });
+  const response = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+    config: params.config as Parameters<typeof ai.models.generateContent>[0]['config'],
+  });
+  return response.text?.trim() ?? null;
 }
 
 export function saveApiKey(key: string): void {
@@ -80,16 +152,7 @@ export async function generateSmartNudge(params: {
   role: StudentRole;
   draftText: string;
 }): Promise<{ question: string; source: 'gemini' | 'simulated' }> {
-  const apiKey = getEffectiveApiKey();
-  if (!apiKey) {
-    return {
-      question: buildSimulatedNudge(params.role, params.draftText),
-      source: 'simulated',
-    };
-  }
-
   try {
-    const ai = new GoogleGenAI({ apiKey });
     const prompt = [
       `You are a friendly, encouraging school group-project coach helping a student write a clearer progress check-in.`,
       `Student name: ${params.studentName}`,
@@ -98,12 +161,8 @@ export async function generateSmartNudge(params: {
       `Ask ONE short, friendly, specific follow-up question (under 20 words) that nudges them to name the exact slide, fact, source, or physical artifact they worked on. Return only the single question sentence.`,
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
-    });
-
-    const text = response.text?.trim().replace(/^["']|["']$/g, '');
+    const raw = await invokeGeminiModel({ contents: prompt });
+    const text = raw?.replace(/^["']|["']$/g, '');
     if (text && text.length > 8) {
       return { question: text, source: 'gemini' };
     }
@@ -200,13 +259,11 @@ export async function runGenuineProofAudit(params: {
   );
   if (!hasAnyFile) return undefined;
 
-  const apiKey = getEffectiveApiKey();
-  if (!apiKey || !params.proof.fileBase64 || !params.proof.fileMimeType) {
+  if (!params.proof.fileBase64 || !params.proof.fileMimeType) {
     return buildSimulatedProofAudit(params);
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
     const inlineMime = normalizeInlineMime(
       params.proof.fileMimeType,
       params.proof.fileName ?? params.proof.imageName,
@@ -224,13 +281,12 @@ export async function runGenuineProofAudit(params: {
       `3. auditNote (string, 1 concise sentence starting with "Verified:" or "Needs Review:"): Describe what you actually see inside the image, PDF, or text file and whether it aligns with their ${params.role} role.`,
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const raw = await invokeGeminiModel({
       contents: [
         promptText,
         {
           inlineData: {
-            data: params.proof.fileBase64!,
+            data: params.proof.fileBase64,
             mimeType: inlineMime,
           },
         },
@@ -251,9 +307,7 @@ export async function runGenuineProofAudit(params: {
         },
       },
     });
-
-    const raw = response.text?.trim();
-    if (!raw) throw new Error('Empty audit response');
+    if (!raw) return buildSimulatedProofAudit(params);
 
     const parsed = JSON.parse(raw) as {
       verified?: boolean;
@@ -548,13 +602,11 @@ export async function generateGradingReport(params: {
   checkIns: CheckIn[];
   slideActivity: SlideActivitySummary | null;
 }): Promise<GradingReport> {
-  const apiKey = getEffectiveApiKey();
-  if (!apiKey) {
+  if (params.students.length === 0) {
     return computeSimulatedReport(params);
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
 
     const studentSummaries = params.students.map((student) => {
       const logs = params.checkIns
@@ -645,8 +697,7 @@ ${JSON.stringify(studentSummaries, null, 2)}`;
       }
     }
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+    const rawText = await invokeGeminiModel({
       contents,
       config: {
         responseMimeType: 'application/json',
@@ -700,9 +751,8 @@ ${JSON.stringify(studentSummaries, null, 2)}`;
       },
     });
 
-    const rawText = response.text?.trim();
     if (!rawText) {
-      throw new Error('Empty response from Gemini API.');
+      return computeSimulatedReport(params);
     }
 
     const parsed = JSON.parse(rawText) as {

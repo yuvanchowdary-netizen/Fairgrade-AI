@@ -128,6 +128,7 @@ import {
   generateSmartNudge,
   runGenuineProofAudit,
 } from '../src/services/geminiService';
+import { handleGeminiRequest } from '../api/gemini';
 import { sanitizeCsvCell, sanitizeHttpUrl } from '../src/utils/security';
 import type { CheckIn } from '../src/types';
 
@@ -634,5 +635,47 @@ describe('8. Security & Injection Guards (security.ts)', () => {
     assert.equal(sanitizeCsvCell('@SUM(A1:A10)'), `'@SUM(A1:A10)`);
     assert.equal(sanitizeCsvCell('Maya Lin'), 'Maya Lin');
     assert.equal(sanitizeCsvCell(94), '94');
+  });
+
+  it('TC31: /api/gemini enforces GET health, 405 method guard, 400 validation, and 503 missing key', async () => {
+    const origKey = process.env.GEMINI_API_KEY;
+    try {
+      delete process.env.GEMINI_API_KEY;
+      const getRes = await handleGeminiRequest(new Request('https://fairgrade-ai.vercel.app/api/gemini'));
+      assert.equal(getRes.status, 200);
+      const getJson = (await getRes.json()) as { ok: boolean; serverKeyConfigured: boolean };
+      assert.equal(getJson.ok, true);
+      assert.equal(getJson.serverKeyConfigured, false);
+
+      const putRes = await handleGeminiRequest(
+        new Request('https://fairgrade-ai.vercel.app/api/gemini', { method: 'PUT' }),
+      );
+      assert.equal(putRes.status, 405);
+
+      const noKeyPost = await handleGeminiRequest(
+        new Request('https://fairgrade-ai.vercel.app/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: 'hello' }),
+        }),
+      );
+      assert.equal(noKeyPost.status, 503);
+
+      process.env.GEMINI_API_KEY = 'test-server-only-key';
+      const badBodyRes = await handleGeminiRequest(
+        new Request('https://fairgrade-ai.vercel.app/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: '' }),
+        }),
+      );
+      assert.equal(badBodyRes.status, 400);
+    } finally {
+      if (origKey !== undefined) {
+        process.env.GEMINI_API_KEY = origKey;
+      } else {
+        delete process.env.GEMINI_API_KEY;
+      }
+    }
   });
 });

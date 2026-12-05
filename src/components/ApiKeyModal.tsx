@@ -90,6 +90,13 @@ export function ApiKeyModal({ isOpen, onClose, onKeyChanged }: ApiKeyModalProps)
               Active: Custom key saved in browser localStorage.
             </p>
           )}
+          {source === 'server' && (
+            <p className="flex items-center gap-1.5 font-medium text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              Active: Secure server-side <code className="font-mono">GEMINI_API_KEY</code> proxy (
+              <code className="font-mono">/api/gemini</code>) — hidden from browser bundles.
+            </p>
+          )}
           {source === 'env' && (
             <p className="flex items-center gap-1.5 font-medium text-emerald-700">
               <CheckCircle2 className="h-4 w-4 shrink-0" />

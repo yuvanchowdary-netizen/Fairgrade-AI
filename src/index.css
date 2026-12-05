@@ -3,11 +3,121 @@
 @layer base {
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
-  h1, h2, h3, .font-display {
+  h1,
+  h2,
+  h3,
+  .font-display {
     font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    text-wrap: balance;
   }
+
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@keyframes buddy-walk-bob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes buddy-hop {
+  0%,
+  100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  25% {
+    transform: translateY(2px) scaleY(0.92);
+  }
+  55% {
+    transform: translateY(-12px) scaleY(1.06);
+  }
+  80% {
+    transform: translateY(-2px) scaleY(0.97);
+  }
+}
+
+@keyframes buddy-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-10deg) translateY(-4px);
+  }
+  45% {
+    transform: rotate(10deg) translateY(-6px);
+  }
+  70% {
+    transform: rotate(-6deg) translateY(-3px);
+  }
+}
+
+@keyframes buddy-foot-left {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes buddy-foot-right {
+  0%,
+  100% {
+    transform: translateY(-2.5px);
+  }
+  50% {
+    transform: translateY(0px);
+  }
+}
+
+@keyframes buddy-sparkle-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) translateY(4px);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.1) translateY(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.7) translateY(-12px);
+  }
+}
+
+.buddy-walking {
+  animation: buddy-walk-bob 0.55s ease-in-out infinite;
+}
+
+.buddy-foot-l {
+  animation: buddy-foot-left 0.45s ease-in-out infinite;
+}
+
+.buddy-foot-r {
+  animation: buddy-foot-right 0.45s ease-in-out infinite;
+}
+
+.buddy-hop {
+  animation: buddy-hop 0.58s cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.buddy-wiggle {
+  animation: buddy-wiggle 0.55s ease-in-out 1;
+}
+
+.buddy-sparkle {
+  animation: buddy-sparkle-pop 0.85s ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

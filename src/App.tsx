@@ -7,6 +7,7 @@ import { Header } from './components/Header';
 import { LoginPage } from './components/LoginPage';
 import { RoleSelectionPage } from './components/RoleSelectionPage';
 import { SharedDocTracker } from './components/SharedDocTracker';
+import { StudentBuddyRail } from './components/StudentBuddyRail';
 import { StudentCheckInView } from './components/StudentCheckInView';
 import { StudentJoinRoomPage } from './components/StudentJoinRoomPage';
 import { TeacherDashboard } from './components/TeacherDashboard';
@@ -141,6 +142,7 @@ export function App() {
   const [isJoiningRoom, setIsJoiningRoom] = useState(false);
   const [joinRoomError, setJoinRoomError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [buddyCelebrationCount, setBuddyCelebrationCount] = useState(0);
 
   const verifyingAuthRef = useRef(false);
   const roleMutationSeqRef = useRef(0);
@@ -896,6 +898,7 @@ export function App() {
       updatedAt: entry.timestamp,
     });
     setReport(null);
+    setBuddyCelebrationCount((c) => c + 1);
     void appendCheckInToRoom(activeRoomCode, entry)
       .then((updated) => {
         if (updated) setRoomState(updated);
@@ -1111,6 +1114,16 @@ export function App() {
           >
             {toastMessage}
           </div>
+        )}
+
+        {/* Cute Roaming Study Buddy Companion (Student Side Only) */}
+        {accountRole === 'student' && (
+          <StudentBuddyRail
+            studentName={currentUser.displayName}
+            ageMode={ageMode}
+            inRoom={Boolean(activeRoomCode)}
+            celebrationSignal={buddyCelebrationCount}
+          />
         )}
 
         {/* Teacher Flow */}

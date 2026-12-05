@@ -1038,7 +1038,7 @@ export function StudentCheckInView({
                 <button
                   type="submit"
                   disabled={!activeStudent || !summary.trim() || isCheckingNudge || isAuditingProof}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-transform hover:bg-indigo-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Send className="h-4 w-4" />
                   <span>
@@ -1064,7 +1064,7 @@ export function StudentCheckInView({
               Live Team Feed ({sortedCheckIns.length})
             </h2>
             <p className="text-xs text-slate-500">
-              Timestamped check-ins, AI Proof Audit verdicts, linked files, and physical model snapshots
+              Your team&apos;s check-ins, verified work attachments, and project photos
             </p>
           </div>
 

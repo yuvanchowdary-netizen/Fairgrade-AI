@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiKeyModal } from './components/ApiKeyModal';
 import { CloudSetupModal } from './components/CloudSetupModal';
+import { DemoModeDock, type DemoTourStep } from './components/DemoModeDock';
 import type { ClassroomRoomImportPayload } from './components/GoogleClassroomPanel';
 import { Header } from './components/Header';
 import { LoginPage } from './components/LoginPage';
@@ -17,6 +18,7 @@ import {
 } from './services/driveTrackerService';
 import { generateGradingReport, getEffectiveApiKey } from './services/geminiService';
 import {
+  DEMO_GOOGLE_PROFILES,
   addManualStudentToRoom,
   appendCheckInToRoom,
   buildSampleRoomState,
@@ -25,6 +27,7 @@ import {
   ensureSampleRoomExists,
   findRoomByCode,
   getGoogleOAuthToken,
+  getStoredAuthSession,
   getStudentJoinedRoomCodes,
   isFirebaseConfigured,
   isLiveGoogleAuthAvailable,
@@ -85,9 +88,14 @@ function syncRoomParamInUrl(roomCode: string | null): void {
   }
 }
 
+const DEMO_TEACHER_PROFILE = DEMO_GOOGLE_PROFILES[0];
+const DEMO_STUDENT_PROFILE = DEMO_GOOGLE_PROFILES[1];
+
 export function App() {
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [accountRole, setAccountRole] = useState<AccountRole | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => getStoredAuthSession());
+  const [accountRole, setAccountRole] = useState<AccountRole | null>(
+    () => getStoredAuthSession()?.accountRole ?? null,
+  );
   const [isSelectingRole, setIsSelectingRole] = useState(false);
 
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(() =>
@@ -113,16 +121,20 @@ export function App() {
 
   const [oauthToken, setOauthToken] = useState<string>(() => getGoogleOAuthToken());
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isVerifyingAuth, setIsVerifyingAuth] = useState(false);
+  const [isSyncingRole, setIsSyncingRole] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isJoiningRoom, setIsJoiningRoom] = useState(false);
   const [joinRoomError, setJoinRoomError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const verifyingAuthRef = useRef(false);
+
   const showToast = (message: string) => {
     setToastMessage(message);
     setTimeout(() => {
       setToastMessage((prev) => (prev === message ? null : prev));
-    }, 3600);
+    }, 3400);
   };
 
   useEffect(() => {
@@ -131,9 +143,11 @@ export function App() {
 
   useEffect(() => {
     return subscribeToAuth((user) => {
+      // Do not clobber an active optimistic sign-in transition while Google popup is open.
+      if (verifyingAuthRef.current) return;
       setCurrentUser(user);
       if (user) {
-        setAccountRole(user.accountRole ?? null);
+        setAccountRole((prev) => user.accountRole ?? prev);
       } else {
         setAccountRole(null);
         setActiveRoomCode(null);
@@ -160,6 +174,11 @@ export function App() {
     );
   }, [activeRoomCode, configVersion]);
 
+  // Seed ROOM-101 sample room lazily once for demo discoverability.
+  useEffect(() => {
+    ensureSampleRoomExists();
+  }, []);
+
   const studentJoinedRooms = useMemo(() => {
     if (!currentUser) return [];
     const savedCodes = new Set(getStudentJoinedRoomCodes(currentUser.uid));
@@ -169,7 +188,9 @@ export function App() {
         room.students.some(
           (s) =>
             (s.uid && s.uid === currentUser.uid) ||
-            (s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()),
+            (s.email &&
+              currentUser.email &&
+              s.email.toLowerCase() === currentUser.email.toLowerCase()),
         ),
     );
   }, [allRooms, currentUser]);
@@ -179,25 +200,96 @@ export function App() {
     const match = roomState.students.find(
       (s) =>
         (s.uid && s.uid === currentUser.uid) ||
-        (s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()),
+        (s.email &&
+          currentUser.email &&
+          s.email.toLowerCase() === currentUser.email.toLowerCase()),
     );
     return match?.id;
   }, [accountRole, currentUser, roomState]);
 
+  const ensureStudentEnrolledOptimistically = (room: RoomState, user: AuthUser): RoomState => {
+    const alreadyInRoom = room.students.some(
+      (s) =>
+        (s.uid && s.uid === user.uid) ||
+        (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()),
+    );
+    if (alreadyInRoom) return room;
+
+    const starterRole: StudentRole = 'Researcher';
+    const optimisticStudent: Student = {
+      id: `stu-${user.uid.slice(0, 12)}-${Date.now().toString(36)}`,
+      uid: user.uid,
+      name: user.displayName,
+      email: user.email,
+      role: starterRole,
+      avatarColor: ROLE_STYLES[starterRole].avatarBg,
+      joinedAt: new Date().toISOString(),
+    };
+    const nextRoom: RoomState = {
+      ...room,
+      memberUids: Array.from(new Set([...(room.memberUids ?? []), user.uid])),
+      students: [...room.students, optimisticStudent],
+      updatedAt: new Date().toISOString(),
+    };
+    void joinRoomAsStudent({ roomCode: room.roomCode, user, role: starterRole });
+    return nextRoom;
+  };
+
+  /**
+   * Optimistic Google Sign-In:
+   * - If live OAuth (Firebase or GIS) is configured, optimistically hydrates the shell while the
+   *   popup handshake verifies in the background, rolling back cleanly to LoginPage on cancel/error.
+   * - If OAuth is not configured yet, optimistically launches instant interactive mode instead of
+   *   blocking presenters behind a setup wall.
+   */
   const handleGoogleSignIn = async () => {
     setAuthError(null);
-    setIsSigningIn(true);
-    const res = await signInWithGoogleAccount();
-    setIsSigningIn(false);
 
-    if (res.needsSetup) {
-      setAuthError(res.error ?? 'Configure Google Sign-In in Setup first.');
-      setIsCloudModalOpen(true);
+    if (!isLiveGoogleAuthAvailable()) {
+      const demoUser = signInWithDemoAccount({
+        displayName: DEMO_TEACHER_PROFILE.displayName,
+        email: DEMO_TEACHER_PROFILE.email,
+        presetUid: DEMO_TEACHER_PROFILE.uid,
+      });
+      setCurrentUser(demoUser);
+      setAccountRole(null);
+      setIsSelectingRole(true);
+      showToast(
+        'Instant Demo Session active — configure Firebase or Google OAuth anytime via Cloud Setup.',
+      );
       return;
     }
 
+    const previousUser = currentUser;
+    const previousRole = accountRole;
+    const optimisticShell: AuthUser = {
+      uid: 'pending-google-auth',
+      displayName: 'Google Account',
+      email: 'Verifying session…',
+      isSimulated: false,
+      provider: isFirebaseConfigured() ? 'firebase-google' : 'google-gis',
+      accountRole: previousRole ?? 'teacher',
+    };
+
+    verifyingAuthRef.current = true;
+    setIsSigningIn(true);
+    setIsVerifyingAuth(true);
+    setCurrentUser(optimisticShell);
+    setAccountRole(previousRole ?? 'teacher');
+    setIsSelectingRole(false);
+
+    const res = await signInWithGoogleAccount();
+    verifyingAuthRef.current = false;
+    setIsSigningIn(false);
+    setIsVerifyingAuth(false);
+
     if (res.error || !res.user) {
-      setAuthError(res.error ?? 'Google Sign-In failed.');
+      // Roll back optimistic shell cleanly.
+      setCurrentUser(previousUser);
+      setAccountRole(previousRole);
+      setActiveRoomCode(null);
+      setRoomState(null);
+      setAuthError(res.error ?? 'Google Sign-In was cancelled.');
       return;
     }
 
@@ -207,7 +299,52 @@ export function App() {
     setCurrentUser(res.user);
     setAccountRole(res.user.accountRole ?? null);
     setIsSelectingRole(!res.user.accountRole);
-    showToast(`Signed in as ${res.user.displayName}`);
+    showToast(`Verified Google account: ${res.user.displayName}`);
+  };
+
+  const handleInstantDemoLaunch = (role: AccountRole, openDemoRoom: boolean) => {
+    setAuthError(null);
+    const preset = role === 'teacher' ? DEMO_TEACHER_PROFILE : DEMO_STUDENT_PROFILE;
+    const user = signInWithDemoAccount({
+      displayName: preset.displayName,
+      email: preset.email,
+      presetUid: preset.uid,
+      accountRole: role,
+    });
+    void saveAccountRole(user, role);
+
+    setCurrentUser(user);
+    setAccountRole(role);
+    setIsSelectingRole(false);
+    setReport(null);
+
+    if (role === 'student' && pendingRoomCode) {
+      setActiveRoomCode(null);
+      setRoomState(null);
+      showToast(`Signed in as ${user.displayName}. Ready to join ${pendingRoomCode}.`);
+      return;
+    }
+
+    if (openDemoRoom) {
+      const sampleRoom = ensureSampleRoomExists();
+      const readyRoom =
+        role === 'student' ? ensureStudentEnrolledOptimistically(sampleRoom, user) : sampleRoom;
+      setActiveRoomCode(readyRoom.roomCode);
+      setRoomState(readyRoom);
+      if (role === 'teacher') {
+        setTeacherTab('report');
+      }
+      syncRoomParamInUrl(readyRoom.roomCode);
+      showToast(
+        role === 'teacher'
+          ? `Teacher view active in ${readyRoom.roomCode} — toggle Student in the header anytime.`
+          : `Student view active as ${user.displayName} in ${readyRoom.roomCode} — Teacher grading hidden.`,
+      );
+    } else {
+      setActiveRoomCode(null);
+      setRoomState(null);
+      syncRoomParamInUrl(null);
+    }
   };
 
   const handleCustomDemoSignIn = (params: {
@@ -232,41 +369,188 @@ export function App() {
     }
   };
 
-  const handleQuickPresetSignIn = (profile: AuthUser) => {
-    setAuthError(null);
-    const user = signInWithDemoAccount({
-      displayName: profile.displayName,
-      email: profile.email,
-      presetUid: profile.uid,
-      accountRole: profile.accountRole,
-    });
-    setCurrentUser(user);
-    if (profile.accountRole) {
-      void saveAccountRole(user, profile.accountRole);
-      setAccountRole(profile.accountRole);
-      setIsSelectingRole(false);
-      showToast(`Signed in as ${user.displayName} (${profile.accountRole})`);
-    } else {
-      setAccountRole(null);
-      setIsSelectingRole(true);
-    }
-  };
-
-  const handleSelectAccountRole = async (role: AccountRole) => {
+  const handleSelectAccountRole = (role: AccountRole) => {
     if (!currentUser) return;
-    await saveAccountRole(currentUser, role);
-    setCurrentUser({ ...currentUser, accountRole: role });
+    const prevRole = accountRole;
+    const updatedUser: AuthUser = { ...currentUser, accountRole: role };
+
+    // Optimistic transition: update immediately without waiting on Firestore.
+    setCurrentUser(updatedUser);
     setAccountRole(role);
     setIsSelectingRole(false);
     setActiveRoomCode(null);
     setRoomState(null);
     setReport(null);
     setJoinRoomError(null);
+    syncRoomParamInUrl(null);
     showToast(
       role === 'teacher'
         ? 'Teacher workspace active — connect Google Classroom or manage project rooms.'
         : 'Student workspace active — enter a Room Code from your teacher to join.',
     );
+
+    setIsSyncingRole(true);
+    void saveAccountRole(updatedUser, role)
+      .catch(() => {
+        setAccountRole(prevRole);
+        showToast('Could not save role preference to cloud.');
+      })
+      .finally(() => {
+        setIsSyncingRole(false);
+      });
+  };
+
+  /**
+   * Zero-latency, context-preserving Teacher <-> Student switcher in the header.
+   * Keeps the presenter inside the exact same project room so student check-ins can be
+   * demonstrated live and immediately inspected in the Teacher Grading Report.
+   */
+  const handleInstantSwitchRole = (nextRole: AccountRole) => {
+    if (!currentUser || accountRole === nextRole) return;
+
+    const prevRole = accountRole;
+    const prevUser = currentUser;
+
+    // Swap preset demo persona cleanly between Ms. Rivera (Teacher) and Maya Lin (Student),
+    // while keeping custom-named or live Google accounts under their real identity.
+    const isUsingPresetDemo =
+      currentUser.uid === DEMO_TEACHER_PROFILE.uid || currentUser.uid === DEMO_STUDENT_PROFILE.uid;
+
+    const nextUser: AuthUser = isUsingPresetDemo
+      ? signInWithDemoAccount({
+          displayName:
+            nextRole === 'teacher'
+              ? DEMO_TEACHER_PROFILE.displayName
+              : DEMO_STUDENT_PROFILE.displayName,
+          email:
+            nextRole === 'teacher' ? DEMO_TEACHER_PROFILE.email : DEMO_STUDENT_PROFILE.email,
+          presetUid: nextRole === 'teacher' ? DEMO_TEACHER_PROFILE.uid : DEMO_STUDENT_PROFILE.uid,
+          accountRole: nextRole,
+        })
+      : { ...currentUser, accountRole: nextRole };
+
+    setCurrentUser(nextUser);
+    setAccountRole(nextRole);
+    setIsSelectingRole(false);
+    setJoinRoomError(null);
+
+    if (nextRole === 'student') {
+      setReport(null);
+      if (roomState) {
+        const enrolled = ensureStudentEnrolledOptimistically(roomState, nextUser);
+        setRoomState(enrolled);
+        showToast(
+          `Switched to Student view (${nextUser.displayName}) in ${enrolled.roomCode} — grading reports hidden.`,
+        );
+      } else {
+        showToast(`Switched to Student Lobby (${nextUser.displayName}).`);
+      }
+    } else {
+      if (roomState) {
+        setTeacherTab('report');
+        showToast(`Switched to Teacher view in ${roomState.roomCode} — Grading Report unlocked.`);
+      } else {
+        showToast(`Switched to Teacher Dashboard (${nextUser.displayName}).`);
+      }
+    }
+
+    setIsSyncingRole(true);
+    void saveAccountRole(nextUser, nextRole)
+      .catch(() => {
+        setCurrentUser(prevUser);
+        setAccountRole(prevRole);
+        showToast('Could not sync role change; reverted to previous view.');
+      })
+      .finally(() => {
+        setIsSyncingRole(false);
+      });
+  };
+
+  const handleJumpToDemoStep = async (step: DemoTourStep) => {
+    if (!currentUser) return;
+    const activeOrSample = roomState ?? ensureSampleRoomExists();
+
+    if (step === 'classroom') {
+      if (accountRole !== 'teacher') {
+        handleInstantSwitchRole('teacher');
+      }
+      setActiveRoomCode(null);
+      setRoomState(null);
+      setReport(null);
+      syncRoomParamInUrl(null);
+      return;
+    }
+
+    if (step === 'join-lobby') {
+      const codeHint = activeRoomCode ?? 'ROOM-101';
+      if (accountRole !== 'student') {
+        handleInstantSwitchRole('student');
+      }
+      setPendingRoomCode(codeHint);
+      setActiveRoomCode(null);
+      setRoomState(null);
+      setReport(null);
+      syncRoomParamInUrl(null);
+      return;
+    }
+
+    if (step === 'student-checkin') {
+      const isUsingPresetDemo =
+        currentUser.uid === DEMO_TEACHER_PROFILE.uid ||
+        currentUser.uid === DEMO_STUDENT_PROFILE.uid;
+      const studentUser = isUsingPresetDemo
+        ? signInWithDemoAccount({
+            displayName: DEMO_STUDENT_PROFILE.displayName,
+            email: DEMO_STUDENT_PROFILE.email,
+            presetUid: DEMO_STUDENT_PROFILE.uid,
+            accountRole: 'student',
+          })
+        : { ...currentUser, accountRole: 'student' as const };
+      void saveAccountRole(studentUser, 'student');
+      const ready = ensureStudentEnrolledOptimistically(activeOrSample, studentUser);
+      setCurrentUser(studentUser);
+      setAccountRole('student');
+      setIsSelectingRole(false);
+      setActiveRoomCode(ready.roomCode);
+      setRoomState(ready);
+      setReport(null);
+      syncRoomParamInUrl(ready.roomCode);
+      return;
+    }
+
+    if (step === 'teacher-report') {
+      const isUsingPresetDemo =
+        currentUser.uid === DEMO_TEACHER_PROFILE.uid ||
+        currentUser.uid === DEMO_STUDENT_PROFILE.uid;
+      const teacherUser = isUsingPresetDemo
+        ? signInWithDemoAccount({
+            displayName: DEMO_TEACHER_PROFILE.displayName,
+            email: DEMO_TEACHER_PROFILE.email,
+            presetUid: DEMO_TEACHER_PROFILE.uid,
+            accountRole: 'teacher',
+          })
+        : { ...currentUser, accountRole: 'teacher' as const };
+      void saveAccountRole(teacherUser, 'teacher');
+      setCurrentUser(teacherUser);
+      setAccountRole('teacher');
+      setIsSelectingRole(false);
+      setActiveRoomCode(activeOrSample.roomCode);
+      setRoomState(activeOrSample);
+      setTeacherTab('report');
+      syncRoomParamInUrl(activeOrSample.roomCode);
+
+      if (!report && !isGeneratingReport) {
+        setIsGeneratingReport(true);
+        const result = await generateGradingReport({
+          projectName: activeOrSample.projectName,
+          students: activeOrSample.students,
+          checkIns: activeOrSample.checkIns,
+          slideActivity: activeOrSample.slideActivity,
+        });
+        setReport(result);
+        setIsGeneratingReport(false);
+      }
+    }
   };
 
   const handleSignOut = async () => {
@@ -280,6 +564,7 @@ export function App() {
     setIsSelectingRole(false);
     setAuthError(null);
     setJoinRoomError(null);
+    syncRoomParamInUrl(null);
   };
 
   const handleOpenRoomAsTeacher = async (roomCode: string) => {
@@ -303,13 +588,13 @@ export function App() {
       teacherName: currentUser?.displayName ?? base.teacherName,
       teacherEmail: currentUser?.email ?? base.teacherEmail,
     };
-    const saved = await publishRoomState(sample);
-    setActiveRoomCode(saved.roomCode);
-    setRoomState(saved);
+    setActiveRoomCode(sample.roomCode);
+    setRoomState(sample);
     setTeacherTab('report');
     setReport(null);
-    syncRoomParamInUrl(saved.roomCode);
+    syncRoomParamInUrl(sample.roomCode);
     showToast('Loaded sample project room ROOM-101 (Renewable Energy Model).');
+    void publishRoomState(sample);
   };
 
   const handleCreateRoom = async (params: {
@@ -449,57 +734,96 @@ export function App() {
       email: email || `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@school.edu`,
       joinedAt: new Date().toISOString(),
     };
-    if (activeRoomCode) {
-      void addManualStudentToRoom(activeRoomCode, newStudent).then((updated) => {
-        if (updated) setRoomState(updated);
-      });
+    if (activeRoomCode && roomState) {
+      const previous = roomState;
+      setRoomState({ ...previous, students: [...previous.students, newStudent] });
+      void addManualStudentToRoom(activeRoomCode, newStudent)
+        .then((updated) => {
+          if (updated) setRoomState(updated);
+        })
+        .catch(() => {
+          setRoomState(previous);
+          showToast('Failed to add student — changes reverted.');
+        });
     }
     setReport(null);
     return newStudent;
   };
 
   const handleUpdateStudentRole = (studentId: string, role: StudentRole) => {
-    if (!activeRoomCode) return;
-    void updateRoomStudentRole(activeRoomCode, studentId, role).then((updated) => {
-      if (updated) setRoomState(updated);
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
+    setRoomState({
+      ...previous,
+      students: previous.students.map((s) =>
+        s.id === studentId ? { ...s, role, avatarColor: ROLE_STYLES[role].avatarBg } : s,
+      ),
     });
     setReport(null);
+    void updateRoomStudentRole(activeRoomCode, studentId, role)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Failed to update role — changes reverted.');
+      });
   };
 
   const handleRemoveStudent = (studentId: string) => {
-    if (!activeRoomCode) return;
-    void removeStudentFromRoom(activeRoomCode, studentId).then((updated) => {
-      if (updated) setRoomState(updated);
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
+    setRoomState({
+      ...previous,
+      students: previous.students.filter((s) => s.id !== studentId),
     });
     setReport(null);
+    void removeStudentFromRoom(activeRoomCode, studentId)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Failed to remove student — changes reverted.');
+      });
   };
 
   const handleAddCheckIn = (input: Omit<CheckIn, 'id' | 'timestamp'>) => {
-    if (!activeRoomCode) return;
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
     const entry: CheckIn = {
       ...input,
       id: `ci-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toISOString(),
     };
-    void appendCheckInToRoom(activeRoomCode, entry).then((updated) => {
-      if (updated) setRoomState(updated);
+    // Optimistic insert: check-in appears in Live Team Feed at 0ms.
+    setRoomState({
+      ...previous,
+      checkIns: [...previous.checkIns, entry],
+      updatedAt: entry.timestamp,
     });
     setReport(null);
+    void appendCheckInToRoom(activeRoomCode, entry)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Check-in could not be saved — rolled back.');
+      });
   };
 
   const handleChangeDocUrl = (url: string) => {
-    if (!activeRoomCode) return;
-    void updateRoomSharedDoc(activeRoomCode, { sharedDocUrl: url }).then((updated) => {
-      if (updated) setRoomState(updated);
-    });
+    if (!activeRoomCode || !roomState) return;
+    setRoomState({ ...roomState, sharedDocUrl: url });
+    void updateRoomSharedDoc(activeRoomCode, { sharedDocUrl: url });
   };
 
   const handleUpdateSlideActivity = (summary: SlideActivitySummary | null) => {
-    if (!activeRoomCode) return;
-    void updateRoomSharedDoc(activeRoomCode, { slideActivity: summary }).then((updated) => {
-      if (updated) setRoomState(updated);
-    });
+    if (!activeRoomCode || !roomState) return;
+    setRoomState({ ...roomState, slideActivity: summary });
     setReport(null);
+    void updateRoomSharedDoc(activeRoomCode, { slideActivity: summary });
     if (summary) {
       showToast(
         `Synced ${summary.totalRevisions} ${summary.docType} revisions across ${summary.contributors.length} contributors.`,
@@ -521,38 +845,69 @@ export function App() {
   };
 
   const handleUpdateOverride = (studentId: string, next: TeacherOverride) => {
-    if (!activeRoomCode) return;
-    void updateRoomTeacherOverride(activeRoomCode, studentId, next).then((updated) => {
-      if (updated) setRoomState(updated);
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
+    setRoomState({
+      ...previous,
+      overrides: { ...previous.overrides, [studentId]: next },
     });
+    void updateRoomTeacherOverride(activeRoomCode, studentId, next)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Failed to save grade override — reverted.');
+      });
   };
 
   const handleResetOverride = (studentId: string) => {
-    if (!activeRoomCode) return;
-    void updateRoomTeacherOverride(activeRoomCode, studentId, null).then((updated) => {
-      if (updated) setRoomState(updated);
-    });
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
+    const nextOverrides = { ...previous.overrides };
+    delete nextOverrides[studentId];
+    setRoomState({ ...previous, overrides: nextOverrides });
+    void updateRoomTeacherOverride(activeRoomCode, studentId, null)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Failed to reset override — reverted.');
+      });
   };
 
   const handleUpdateAccessSettings = (settings: {
     isLocked?: boolean;
     restrictToRoster?: boolean;
   }) => {
-    if (!activeRoomCode) return;
-    void updateRoomAccessSettings(activeRoomCode, settings).then((updated) => {
-      if (updated) {
-        setRoomState(updated);
-        showToast(
-          settings.isLocked !== undefined
-            ? settings.isLocked
-              ? `Room ${activeRoomCode} locked — new joins blocked.`
-              : `Room ${activeRoomCode} unlocked for student joins.`
-            : settings.restrictToRoster
-              ? `Roster-Only Mode enabled for ${activeRoomCode}.`
-              : `Any signed-in student can now join ${activeRoomCode}.`,
-        );
-      }
+    if (!activeRoomCode || !roomState) return;
+    const previous = roomState;
+    setRoomState({
+      ...previous,
+      isLocked: settings.isLocked !== undefined ? settings.isLocked : previous.isLocked,
+      restrictToRoster:
+        settings.restrictToRoster !== undefined
+          ? settings.restrictToRoster
+          : previous.restrictToRoster,
     });
+    showToast(
+      settings.isLocked !== undefined
+        ? settings.isLocked
+          ? `Room ${activeRoomCode} locked — new joins blocked.`
+          : `Room ${activeRoomCode} unlocked for student joins.`
+        : settings.restrictToRoster
+          ? `Roster-Only Mode enabled for ${activeRoomCode}.`
+          : `Any signed-in student can now join ${activeRoomCode}.`,
+    );
+    void updateRoomAccessSettings(activeRoomCode, settings)
+      .then((updated) => {
+        if (updated) setRoomState(updated);
+      })
+      .catch(() => {
+        setRoomState(previous);
+        showToast('Failed to update room lock — reverted.');
+      });
   };
 
   const handleDeleteActiveRoom = async () => {
@@ -565,11 +920,6 @@ export function App() {
     syncRoomParamInUrl(null);
     showToast(`Deleted project room ${deletedCode}.`);
   };
-
-  // Seed ROOM-101 sample room lazily once for demo discoverability.
-  useEffect(() => {
-    ensureSampleRoomExists();
-  }, []);
 
   const modals = (
     <>
@@ -590,7 +940,7 @@ export function App() {
     </>
   );
 
-  // Screen 1: Dedicated Google Sign-In Login Gate
+  // Screen 1: Dedicated Optimistic Login Gate
   if (!currentUser) {
     return (
       <>
@@ -599,8 +949,8 @@ export function App() {
           authError={authError}
           isSigningIn={isSigningIn}
           onGoogleSignIn={() => void handleGoogleSignIn()}
+          onInstantDemoLaunch={handleInstantDemoLaunch}
           onDemoSignIn={handleCustomDemoSignIn}
-          onQuickPresetSignIn={handleQuickPresetSignIn}
           onOpenCloudSetup={() => setIsCloudModalOpen(true)}
           onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
           hasApiKey={hasApiKey}
@@ -617,7 +967,7 @@ export function App() {
         <RoleSelectionPage
           user={currentUser}
           pendingRoomCode={pendingRoomCode}
-          onSelectRole={(role) => void handleSelectAccountRole(role)}
+          onSelectRole={handleSelectAccountRole}
           onSignOut={() => void handleSignOut()}
         />
         {modals}
@@ -625,29 +975,32 @@ export function App() {
     );
   }
 
-  // Screen 3 & 4: Authenticated Role-Scoped Workspace
+  // Screen 3 & 4: Authenticated Role-Scoped Workspace + Instant Role Switcher + Demo Dock
   return (
     <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
       <Header
         currentUser={currentUser}
         accountRole={accountRole}
+        isVerifyingAuth={isVerifyingAuth}
+        isSyncingRole={isSyncingRole}
         activeRoomCode={activeRoomCode}
         projectName={roomState?.projectName}
         teacherTab={teacherTab}
         onChangeTeacherTab={setTeacherTab}
         ageMode={ageMode}
         onChangeAgeMode={setAgeMode}
+        onInstantSwitchRole={handleInstantSwitchRole}
+        onOpenRoleOnboarding={() => setIsSelectingRole(true)}
         onExitRoom={handleExitRoom}
         onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
         onOpenCloudSetupModal={() => setIsCloudModalOpen(true)}
         hasApiKey={hasApiKey}
         isLiveAuth={isLiveGoogleAuthAvailable()}
         syncMode={syncMode}
-        onSwitchRole={() => setIsSelectingRole(true)}
         onSignOut={() => void handleSignOut()}
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
         {toastMessage && (
           <div
             role="status"
@@ -771,6 +1124,13 @@ export function App() {
           </>
         )}
       </main>
+
+      <DemoModeDock
+        accountRole={accountRole}
+        activeRoomCode={activeRoomCode}
+        teacherTab={teacherTab}
+        onJumpToStep={(step) => void handleJumpToDemoStep(step)}
+      />
 
       {modals}
     </div>

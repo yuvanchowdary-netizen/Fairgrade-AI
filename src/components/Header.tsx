@@ -9,6 +9,7 @@ import {
   DoorOpen,
   GraduationCap,
   KeyRound,
+  Loader2,
   LogOut,
   MessageSquareText,
   RefreshCw,
@@ -22,38 +23,44 @@ import { getInitials } from '../utils/roleStyles';
 interface HeaderProps {
   currentUser: AuthUser;
   accountRole: AccountRole;
+  isVerifyingAuth: boolean;
+  isSyncingRole: boolean;
   activeRoomCode: string | null;
   projectName?: string;
   teacherTab: TeacherRoomTab;
   onChangeTeacherTab: (tab: TeacherRoomTab) => void;
   ageMode: AgeMode;
   onChangeAgeMode: (mode: AgeMode) => void;
+  onInstantSwitchRole: (role: AccountRole) => void;
+  onOpenRoleOnboarding: () => void;
   onExitRoom: () => void;
   onOpenApiKeyModal: () => void;
   onOpenCloudSetupModal: () => void;
   hasApiKey: boolean;
   isLiveAuth: boolean;
   syncMode: 'firestore' | 'local';
-  onSwitchRole: () => void;
   onSignOut: () => void;
 }
 
 export function Header({
   currentUser,
   accountRole,
+  isVerifyingAuth,
+  isSyncingRole,
   activeRoomCode,
   projectName,
   teacherTab,
   onChangeTeacherTab,
   ageMode,
   onChangeAgeMode,
+  onInstantSwitchRole,
+  onOpenRoleOnboarding,
   onExitRoom,
   onOpenApiKeyModal,
   onOpenCloudSetupModal,
   hasApiKey,
   isLiveAuth,
   syncMode,
-  onSwitchRole,
   onSignOut,
 }: HeaderProps) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -108,7 +115,7 @@ export function Header({
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{isTeacher ? 'All Rooms' : 'Switch Room'}</span>
+                <span>{isTeacher ? 'All Rooms' : 'Join / Switch Room'}</span>
               </button>
             )}
 
@@ -121,23 +128,20 @@ export function Header({
                   <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
                     FairGrade AI
                   </h1>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
-                      isTeacher
-                        ? 'bg-indigo-100 text-indigo-800'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {isTeacher ? 'Teacher' : 'Student'}
-                  </span>
                   {activeRoomCode && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                       <DoorOpen className="h-3 w-3 text-indigo-300" />
                       {activeRoomCode}
                     </span>
                   )}
+                  {(isVerifyingAuth || isSyncingRole) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>{isVerifyingAuth ? 'Verifying Google…' : 'Syncing…'}</span>
+                    </span>
+                  )}
                 </div>
-                <p className="max-w-[260px] truncate text-[11px] text-slate-500 sm:max-w-sm">
+                <p className="max-w-[230px] truncate text-[11px] text-slate-500 sm:max-w-xs">
                   {activeRoomCode && projectName
                     ? projectName
                     : isTeacher
@@ -150,6 +154,41 @@ export function Header({
 
           {/* Right Action Bar */}
           <div className="flex flex-wrap items-center gap-2">
+            {/* Instant 1-Click Teacher <-> Student Persona Switcher */}
+            <div
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 shadow-2xs"
+              role="group"
+              aria-label="Switch active role view"
+              title="Switch instantaneously between Teacher and Student perspectives"
+            >
+              <button
+                type="button"
+                onClick={() => onInstantSwitchRole('teacher')}
+                aria-pressed={isTeacher}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  isTeacher
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="h-3.5 w-3.5" />
+                <span>Teacher</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onInstantSwitchRole('student')}
+                aria-pressed={!isTeacher}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  !isTeacher
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Student</span>
+              </button>
+            </div>
+
             {/* Quick Invite Copy when Teacher is inside a room */}
             {isTeacher && activeRoomCode && (
               <button
@@ -160,18 +199,18 @@ export function Header({
                 {copiedInvite ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    <span className="text-emerald-700">Invite Copied</span>
+                    <span className="text-emerald-700">Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Copy Student Link</span>
+                    <span className="hidden lg:inline">Copy Invite Link</span>
                   </>
                 )}
               </button>
             )}
 
-            {/* Primary vs Secondary Mode Toggle (for student UX) */}
+            {/* Primary vs Secondary Mode Toggle (Student UX) */}
             {!isTeacher && (
               <div
                 className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5"
@@ -189,7 +228,7 @@ export function Header({
                   }`}
                 >
                   <Smile className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Primary (7–12)</span>
+                  <span className="hidden lg:inline">Primary (7–12)</span>
                 </button>
                 <button
                   type="button"
@@ -202,7 +241,7 @@ export function Header({
                   }`}
                 >
                   <GraduationCap className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Secondary (13–17)</span>
+                  <span className="hidden lg:inline">Secondary (13–17)</span>
                 </button>
               </div>
             )}
@@ -214,7 +253,7 @@ export function Header({
               title="Google OAuth & Firebase Setup"
             >
               <Cloud className="h-3.5 w-3.5 text-sky-600" />
-              <span className="hidden md:inline">Cloud Setup</span>
+              <span className="hidden xl:inline">Cloud Setup</span>
               <span
                 className={`h-2 w-2 rounded-full ${
                   syncMode === 'firestore'
@@ -233,7 +272,7 @@ export function Header({
               title="Configure Gemini API Key"
             >
               <KeyRound className="h-3.5 w-3.5 text-slate-600" />
-              <span className="hidden sm:inline">API Key</span>
+              <span className="hidden xl:inline">API Key</span>
               <span
                 className={`h-2 w-2 rounded-full ${hasApiKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
                 aria-label={hasApiKey ? 'API key configured' : 'Simulated mode active'}
@@ -247,7 +286,7 @@ export function Header({
                 onClick={() => setShowProfileMenu((prev) => !prev)}
                 aria-expanded={showProfileMenu}
                 aria-haspopup="menu"
-                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 transition hover:border-indigo-300 hover:bg-slate-50"
+                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 transition hover:border-indigo-300 hover:bg-slate-50"
               >
                 {currentUser.photoURL ? (
                   <img
@@ -256,16 +295,20 @@ export function Header({
                     className="h-6 w-6 rounded-full object-cover"
                   />
                 ) : (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold text-white ${
+                      isTeacher ? 'bg-indigo-600' : 'bg-emerald-600'
+                    }`}
+                  >
                     {getInitials(currentUser.displayName)}
                   </span>
                 )}
-                <div className="hidden text-left leading-tight sm:block">
-                  <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
+                <div className="hidden text-left leading-tight md:block">
+                  <p className="max-w-[115px] truncate text-xs font-semibold text-slate-900">
                     {currentUser.displayName}
                   </p>
-                  <p className="max-w-[120px] truncate text-[10px] text-slate-500">
-                    {currentUser.isSimulated ? 'Demo Account' : currentUser.email}
+                  <p className="max-w-[115px] truncate text-[10px] text-slate-500">
+                    {currentUser.isSimulated ? 'Interactive Demo' : currentUser.email}
                   </p>
                 </div>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
@@ -287,7 +330,7 @@ export function Header({
                         ? 'Google Account (Firebase)'
                         : currentUser.provider === 'google-gis'
                           ? 'Google Account (OAuth)'
-                          : 'Hackathon Demo Account'}
+                          : 'Interactive Demo Session'}
                     </span>
                   </div>
 
@@ -296,12 +339,12 @@ export function Header({
                     role="menuitem"
                     onClick={() => {
                       setShowProfileMenu(false);
-                      onSwitchRole();
+                      onOpenRoleOnboarding();
                     }}
                     className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-indigo-600" />
-                    <span>Switch Role (Teacher / Student)</span>
+                    <span>Open Role Selection Screen</span>
                   </button>
 
                   <button
@@ -314,7 +357,7 @@ export function Header({
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign Out</span>
+                    <span>Sign Out to Login Screen</span>
                   </button>
                 </div>
               )}

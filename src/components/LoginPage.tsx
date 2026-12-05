@@ -4,33 +4,34 @@ import {
   BookOpen,
   CheckCircle2,
   DoorOpen,
+  GraduationCap,
   KeyRound,
   Loader2,
   Scale,
   Settings2,
   ShieldCheck,
   Users,
+  Zap,
 } from 'lucide-react';
 import {
-  DEMO_GOOGLE_PROFILES,
   getEffectiveGoogleClientId,
   isFirebaseConfigured,
   isLiveGoogleAuthAvailable,
 } from '../services/roomSyncService';
-import type { AuthUser } from '../types';
+import type { AccountRole } from '../types';
 
 interface LoginPageProps {
   pendingRoomCode: string | null;
   authError: string | null;
   isSigningIn: boolean;
   onGoogleSignIn: () => void;
+  onInstantDemoLaunch: (role: AccountRole, openDemoRoom: boolean) => void;
   onDemoSignIn: (params: {
     displayName: string;
     email: string;
     presetUid?: string;
     chooseRoleNext?: boolean;
   }) => void;
-  onQuickPresetSignIn: (profile: AuthUser) => void;
   onOpenCloudSetup: () => void;
   onOpenApiKeyModal: () => void;
   hasApiKey: boolean;
@@ -64,15 +65,15 @@ export function LoginPage({
   authError,
   isSigningIn,
   onGoogleSignIn,
+  onInstantDemoLaunch,
   onDemoSignIn,
-  onQuickPresetSignIn,
   onOpenCloudSetup,
   onOpenApiKeyModal,
   hasApiKey,
 }: LoginPageProps) {
   const [customName, setCustomName] = useState('');
   const [customEmail, setCustomEmail] = useState('');
-  const [showPresets, setShowPresets] = useState(false);
+  const [showCustomForm, setShowCustomForm] = useState(false);
 
   const liveAuthReady = isLiveGoogleAuthAvailable();
   const firebaseReady = isFirebaseConfigured();
@@ -195,9 +196,9 @@ export function LoginPage({
                   Sign in to FairGrade AI
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Sign in with Google first, then choose whether you are a{' '}
-                  <strong className="text-slate-800">Teacher</strong> or a{' '}
-                  <strong className="text-slate-800">Student</strong>.
+                  Use real Google Sign-In or launch the interactive dual-role demo instantly — you
+                  can flip between <strong className="text-slate-800">Teacher</strong> and{' '}
+                  <strong className="text-slate-800">Student</strong> anytime from the header.
                 </p>
               </div>
 
@@ -210,7 +211,7 @@ export function LoginPage({
                 </div>
               )}
 
-              {/* Primary Google OAuth Button */}
+              {/* Primary Optimistic Google Sign-In */}
               <div className="mt-5 space-y-2.5">
                 <button
                   type="button"
@@ -223,7 +224,7 @@ export function LoginPage({
                   ) : (
                     <GoogleLogoMark />
                   )}
-                  <span>{isSigningIn ? 'Opening Google Sign-In…' : 'Continue with Google'}</span>
+                  <span>{isSigningIn ? 'Signing in with Google…' : 'Continue with Google'}</span>
                 </button>
 
                 {liveAuthReady ? (
@@ -235,21 +236,18 @@ export function LoginPage({
                     </span>
                   </p>
                 ) : (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-950">
-                    <p className="font-semibold">Live Google OAuth not configured on this browser yet.</p>
-                    <p className="mt-0.5 text-amber-900">
-                      Click{' '}
-                      <button
-                        type="button"
-                        onClick={onOpenCloudSetup}
-                        className="font-bold underline decoration-amber-700 underline-offset-2 hover:text-indigo-700"
-                      >
-                        Google Auth &amp; Cloud Setup
-                      </button>{' '}
-                      to paste a Google OAuth Client ID (free, no card needed) or Firebase config —
-                      or test the full Teacher/Student flow immediately below.
-                    </p>
-                  </div>
+                  <p className="text-center text-[11px] text-slate-500">
+                    No OAuth keys configured on this browser yet — clicking above opens instant demo
+                    mode, or{' '}
+                    <button
+                      type="button"
+                      onClick={onOpenCloudSetup}
+                      className="font-semibold text-indigo-700 underline underline-offset-2 hover:text-indigo-800"
+                    >
+                      connect Firebase / Google OAuth
+                    </button>
+                    .
+                  </p>
                 )}
 
                 {!firebaseReady && gisReady && (
@@ -260,94 +258,109 @@ export function LoginPage({
                 )}
               </div>
 
-              {/* Divider */}
-              <div className="my-6 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200" />
-                <span className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-                  Or Instant Demo Login
-                </span>
-                <div className="h-px flex-1 bg-slate-200" />
+              {/* Instant 1-Click Hackathon Demo Launchers */}
+              <div className="mt-6 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-indigo-800 uppercase">
+                    <Zap className="h-3.5 w-3.5 text-indigo-600" />
+                    Instant Interactive Demo
+                  </span>
+                  <span className="text-[10px] font-semibold text-indigo-600">
+                    0ms optimistic launch
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onInstantDemoLaunch('teacher', true)}
+                    className="group flex flex-col items-start rounded-xl border border-indigo-200 bg-white p-3 text-left shadow-2xs transition hover:border-indigo-500 hover:bg-indigo-600 hover:text-white"
+                  >
+                    <GraduationCap className="h-5 w-5 text-indigo-600 group-hover:text-white" />
+                    <span className="mt-2 text-xs font-bold">Enter as Teacher</span>
+                    <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-indigo-100">
+                      Classroom + AI Grading
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onInstantDemoLaunch('student', Boolean(pendingRoomCode) || true)}
+                    className="group flex flex-col items-start rounded-xl border border-emerald-200 bg-white p-3 text-left shadow-2xs transition hover:border-emerald-500 hover:bg-emerald-600 hover:text-white"
+                  >
+                    <Users className="h-5 w-5 text-emerald-600 group-hover:text-white" />
+                    <span className="mt-2 text-xs font-bold">Enter as Student</span>
+                    <span className="mt-0.5 text-[10px] text-slate-500 group-hover:text-emerald-100">
+                      {pendingRoomCode ? `Join ${pendingRoomCode}` : 'Check-Ins & Proof Audit'}
+                    </span>
+                  </button>
+                </div>
+
+                <p className="mt-2.5 text-[11px] leading-snug text-slate-600">
+                  Pre-loads <strong>ROOM-101</strong> (Renewable Energy Model) so you can toggle
+                  between Teacher and Student live in the top bar without signing out.
+                </p>
               </div>
 
-              {/* Custom Identity Entry -> leads directly to Teacher/Student role selection */}
-              <form onSubmit={handleCustomSubmit} className="space-y-3">
-                <div>
-                  <label htmlFor="login-name" className="block text-xs font-semibold text-slate-700">
-                    Your Name
-                  </label>
-                  <input
-                    id="login-name"
-                    type="text"
-                    required
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="e.g. Yuvan Chowdary"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700">
-                    School or Google Email
-                  </label>
-                  <input
-                    id="login-email"
-                    type="email"
-                    value={customEmail}
-                    onChange={(e) => setCustomEmail(e.target.value)}
-                    placeholder="e.g. yuvan@school.edu"
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500/30 focus:outline-none"
-                >
-                  <span>Continue to Role Selection</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </form>
-
-              {/* Preset Accounts Toggle for Judges */}
+              {/* Optional Custom Account Entry for Showing Role Onboarding Step */}
               <div className="mt-5 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={() => setShowPresets((prev) => !prev)}
-                  className="w-full text-center text-xs font-semibold text-indigo-700 hover:text-indigo-800"
+                  onClick={() => setShowCustomForm((prev) => !prev)}
+                  className="w-full text-center text-xs font-semibold text-slate-600 hover:text-indigo-700"
                 >
-                  {showPresets
-                    ? 'Hide preset hackathon demo accounts'
-                    : 'Judge quick-start: sign in with a sample Teacher or Student account'}
+                  {showCustomForm
+                    ? 'Hide custom name sign-in'
+                    : 'Or sign in with your own name to demo the Role Selection screen'}
                 </button>
 
-                {showPresets && (
-                  <div className="mt-3 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {DEMO_GOOGLE_PROFILES.map((profile) => (
-                      <button
-                        key={profile.uid}
-                        type="button"
-                        onClick={() => onQuickPresetSignIn(profile)}
-                        className="flex flex-col items-start rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left transition hover:border-indigo-300 hover:bg-indigo-50/60"
-                      >
-                        <div className="flex w-full items-center justify-between gap-1">
-                          <span className="truncate text-xs font-bold text-slate-900">
-                            {profile.displayName}
-                          </span>
-                          <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              profile.accountRole === 'teacher'
-                                ? 'bg-indigo-100 text-indigo-700'
-                                : 'bg-emerald-100 text-emerald-700'
-                            }`}
-                          >
-                            {profile.accountRole}
-                          </span>
-                        </div>
-                        <span className="truncate text-[11px] text-slate-500">{profile.email}</span>
-                      </button>
-                    ))}
-                  </div>
+                {showCustomForm && (
+                  <form onSubmit={handleCustomSubmit} className="mt-3 space-y-2.5">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="login-name"
+                          className="block text-[11px] font-semibold text-slate-700"
+                        >
+                          Your Name
+                        </label>
+                        <input
+                          id="login-name"
+                          type="text"
+                          required
+                          value={customName}
+                          onChange={(e) => setCustomName(e.target.value)}
+                          placeholder="e.g. Yuvan Chowdary"
+                          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="login-email"
+                          className="block text-[11px] font-semibold text-slate-700"
+                        >
+                          Email
+                        </label>
+                        <input
+                          id="login-email"
+                          type="email"
+                          value={customEmail}
+                          onChange={(e) => setCustomEmail(e.target.value)}
+                          placeholder="yuvan@school.edu"
+                          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-600"
+                    >
+                      <span>Continue to Role Selection</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </form>
                 )}
               </div>
             </div>
